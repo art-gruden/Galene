@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Galène — сервер-плеер</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234cc2ff'/%3E%3Cpath d='M9 10v12l5-3.5V13.5zM16 12v8l7-4z' fill='%230b0b18'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <h1>Galène · сервер-плеер</h1>
+  <span id="svc-badge" class="badge">подключаюсь…</span>
+  <span class="grow"></span>
+  <span id="disk" class="muted small"></span>
+</header>
+
+<main>
+  <!-- КАНАЛЫ -->
+  <section class="card" id="channel-card">
+    <div class="room-head">
+      <h2>Комната</h2>
+      <div class="actions">
+        <select id="ch-select" aria-label="Канал"></select>
+        <button id="ch-add" type="button">＋ Комната</button>
+      </div>
+    </div>
+    <div id="ch-empty" class="muted" hidden>Каналов пока нет. Добавьте комнату Galène, в которую сервер будет транслировать записи.</div>
+    <div id="ch-info" class="onair" hidden>
+      <span id="ch-badge" class="badge">не в комнате</span>
+      <span id="ch-users" class="muted small"></span>
+      <span id="ch-quality" class="muted small"></span>
+      <span class="grow"></span>
+      <button id="ch-leave" type="button" title="Остановить и выйти из комнаты">Выйти из комнаты</button>
+      <button id="ch-del" type="button" title="Удалить канал (плейлист и настройки)">Удалить канал</button>
+    </div>
+    <p id="ch-error" class="note" hidden></p>
+    <details id="ch-settings" class="chat" hidden>
+      <summary>Как сервер входит в комнату</summary>
+      <form id="ch-form">
+        <div class="row2">
+          <label>Имя участника в комнате
+            <input id="ch-user" type="text" maxlength="64" placeholder="Плеер" spellcheck="false">
+          </label>
+          <label>Пароль этого пользователя <span class="muted small" id="ch-pass-hint"></span>
+            <input id="ch-pass" type="password" autocomplete="new-password" placeholder="не менять">
+          </label>
+        </div>
+        <p class="muted small" id="ch-auth-note"></p>
+        <div class="actions"><button class="primary" type="submit">Сохранить</button><span id="ch-save-msg" class="msg" role="status"></span></div>
+      </form>
+    </details>
+  </section>
+
+  <!-- ЭФИР -->
+  <section class="card" id="now-card" hidden>
+    <div class="player-head">
+      <div>
+        <h2>В эфире</h2>
+        <div id="now-title" class="track-title">—</div>
+      </div>
+      <span id="now-badge" class="badge">остановлено</span>
+    </div>
+    <p class="muted small" style="margin:0 0 8px">Файлы играет сервер: страницу можно закрыть, плейлист и расписание продолжат работать.</p>
+    <div id="sono" class="sono" style="--sono-h:130px"></div>
+    <div class="sono-tools">
+      <button id="z-in" type="button" title="Приблизить">＋</button>
+      <button id="z-out" type="button" title="Отдалить">－</button>
+      <button id="z-fit" type="button">Весь файл</button>
+      <button id="z-sel" type="button">К фрагменту</button>
+      <span class="muted small hint">Клик — перемотка, перетаскивание — фрагмент, колесо — масштаб, двойной клик — сбросить фрагмент</span>
+    </div>
+    <div class="transport">
+      <button id="b-prev" type="button" class="big" title="Предыдущий (в середине трека — к началу)">⏮</button>
+      <button id="b-play" type="button" class="big primary" title="Играть / пауза">▶</button>
+      <button id="b-stop" type="button" class="big" title="Стоп">⏹</button>
+      <button id="b-next" type="button" class="big" title="Следующий">⏭</button>
+      <span id="time" class="time">00:00.0 / 00:00.0</span>
+      <label class="inline"><input id="loop-item" type="checkbox"> повтор трека</label>
+      <label class="inline"><input id="loop-list" type="checkbox"> повтор плейлиста</label>
+    </div>
+    <div class="range">
+      <label>Начало фрагмента<input id="r-start" type="text" inputmode="decimal" placeholder="0:00" autocomplete="off"></label>
+      <label>Конец фрагмента<input id="r-end" type="text" inputmode="decimal" placeholder="до конца" autocomplete="off"></label>
+      <button id="r-apply" type="button">Применить</button>
+      <button id="r-reset" type="button">Весь файл</button>
+    </div>
+    <div class="volumes">
+      <label class="inline">Громкость в комнате
+        <input id="vol" type="range" min="0" max="150" value="100" aria-label="Громкость в комнате"></label>
+      <span id="vol-text" class="muted small">100 %</span>
+    </div>
+  </section>
+
+  <!-- ПЛЕЙЛИСТ -->
+  <section class="card" id="pl-card" hidden>
+    <div class="list-head">
+      <h2>Плейлист <span id="pl-count" class="muted small"></span></h2>
+      <div class="list-actions"><button id="pl-clear" type="button">Очистить</button></div>
+    </div>
+    <ul id="playlist" class="playlist"></ul>
+    <p id="pl-empty" class="muted small" hidden style="text-align:center">Пусто. Добавьте файлы из библиотеки кнопкой «＋».</p>
+  </section>
+
+  <!-- БИБЛИОТЕКА -->
+  <section class="card" id="lib-card">
+    <div class="list-head">
+      <h2>Библиотека на сервере <span id="lib-count" class="muted small"></span></h2>
+      <div class="list-actions">
+        <label class="btn-file"><input id="file-input" type="file" accept="audio/*,video/*,.ogg,.opus,.mp3,.m4a,.wav,.flac,.webm" multiple hidden>＋ Загрузить файлы</label>
+        <button id="add-rec" type="button" title="Готовые записи звонков из recordings-web" hidden>＋ Записи звонков</button>
+        <button id="add-url" type="button">＋ По ссылке</button>
+      </div>
+    </div>
+    <div id="drop" class="drop"><ul id="uploads" class="uploads"></ul><ul id="library" class="lib"></ul>
+      <p id="lib-empty" class="muted small" style="text-align:center">Перетащите сюда аудиофайлы или нажмите «Загрузить файлы». Файлы хранятся на сервере, для каждого сразу строится сонограмма.</p>
+    </div>
+  </section>
+
+  <!-- РАСПИСАНИЕ -->
+  <section class="card" id="sch-card">
+    <div class="list-head">
+      <h2>Расписание <span id="sch-count" class="muted small"></span></h2>
+      <div class="list-actions"><button id="sch-add" type="button" class="primary">＋ Задание</button></div>
+    </div>
+    <div class="q-wrap"><table class="q-table sch-table" id="sch-table" hidden>
+      <thead><tr><th>Вкл.</th><th>Название</th><th>Комната</th><th>Что играть</th><th>Когда</th><th>Следующий запуск</th><th>Последний результат</th><th></th></tr></thead>
+      <tbody id="sch-body"></tbody>
+    </table></div>
+    <p id="sch-empty" class="muted small">Заданий нет. Выберите запись и время: сервер сам зайдёт в комнату и запустит воспроизведение.</p>
+    <p class="muted small" id="sch-tz"></p>
+  </section>
+
+  <!-- ЖУРНАЛ -->
+  <section class="card">
+    <h2>Журнал</h2>
+    <div id="log" class="log"></div>
+  </section>
+</main>
+
+<!-- Диалог: комната -->
+<dialog id="dlg-room">
+  <div class="dlg-head"><h3>Новая комната</h3><button type="button" data-close>✕</button></div>
+  <form id="room-form" method="dialog">
+    <label>Комната Galène
+      <input id="room-name" type="text" list="room-list" required placeholder="room1" spellcheck="false" autocomplete="off">
+      <datalist id="room-list"></datalist>
+    </label>
+    <p class="muted small" id="room-note"></p>
+    <div class="actions"><button class="primary" type="submit">Добавить</button><span id="room-msg" class="msg err"></span></div>
+  </form>
+</dialog>
+
+<!-- Диалог: ссылка -->
+<dialog id="dlg-url">
+  <div class="dlg-head"><h3>Загрузить по ссылке</h3><button type="button" data-close>✕</button></div>
+  <form id="url-form" method="dialog">
+    <label>Адрес файла (http/https)<input id="url-val" type="text" required placeholder="https://…/запись.ogg" spellcheck="false"></label>
+    <div class="actions"><button class="primary" type="submit">Скачать на сервер</button><span id="url-msg" class="msg"></span></div>
+  </form>
+</dialog>
+
+<!-- Диалог: записи звонков -->
+<dialog id="dlg-rec">
+  <div class="dlg-head"><h3>Записи звонков</h3><button type="button" data-close>✕</button></div>
+  <div id="rec-list" class="srv-list"><span class="muted">загружаю…</span></div>
+</dialog>
+
+<!-- Диалог: расписание -->
+<dialog id="dlg-sch">
+  <div class="dlg-head"><h3 id="sch-title">Задание</h3><button type="button" data-close>✕</button></div>
+  <form id="sch-form" method="dialog">
+    <label>Название<input id="s-name" type="text" maxlength="100" placeholder="Утренняя лекция" required></label>
+    <div class="row2">
+      <label>Комната<select id="s-room"></select></label>
+      <label>Если в комнате уже играет
+        <select id="s-busy"><option value="skip">пропустить запуск</option><option value="interrupt">прервать и запустить</option></select></label>
+    </div>
+    <div>
+      <div class="muted small" style="margin-bottom:4px">Что играть (по порядку)</div>
+      <ul id="s-items" class="s-items"></ul>
+      <div class="actions"><select id="s-pick"></select><button id="s-addfile" type="button">＋ Добавить в задание</button></div>
+    </div>
+    <div class="row2">
+      <label>Повтор
+        <select id="s-rec"><option value="once">один раз</option><option value="daily">каждый день</option><option value="weekly">по дням недели</option></select></label>
+      <label id="s-date-l">Дата<input id="s-date" type="date"></label>
+      <label>Время (<span class="tzname"></span>)<input id="s-time" type="time" required></label>
+      <label>Громкость <span id="s-vol-text" class="muted small">100 %</span><input id="s-vol" type="range" min="0" max="150" value="100"></label>
+    </div>
+    <div id="s-days-l" class="days" hidden></div>
+    <label class="inline"><input id="s-loop" type="checkbox"> повторять плейлист задания по кругу, пока не остановят</label>
+    <label class="inline"><input id="s-en" type="checkbox" checked> включено</label>
+    <div class="actions"><button class="primary" type="submit">Сохранить</button><button type="button" data-close>Отмена</button><span id="s-msg" class="msg err"></span></div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" hidden role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

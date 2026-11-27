@@ -1,0 +1,8 @@
+# recordings-web: записи дзвінків Galène
+
+Сервіс сканує записи Galène, конвертує їх в OGG (Opus), робить спільний мікс і сонограми, має панель керування кімнатами `/admin` та кнопки старт/стоп запису. Докладніше — у докстрінгу `app.py`.
+
+Файли: `app.py` (сервіс), `galene.py` (адмін-API Galène), `spectrogram.py`, `admin.html`, `requirements.txt`.
+Встановлення/оновлення на сервері: `sudo ./install-recordings-web.sh` (після `install-galene.sh`). Налаштування — `/etc/galene-recordings.env`.
+
+Мікс великих дзвінків: доріжки мікшуються групами по `MIX_CHUNK` (16) у проміжні FLAC — це обходить ліміт ОС на довжину аргументів ffmpeg (помилка `Argument list too long: 'nice'` при сотнях файлів в одному дзвінку).
