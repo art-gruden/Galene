@@ -45,6 +45,11 @@ if [ -f "$ENV_FILE" ]; then
   OLD_PASS="$(. "$ENV_FILE"; printf '%s' "${AUTH_PASSWORD:-}")"
   OLD_USER="$(. "$ENV_FILE"; printf '%s' "${AUTH_USER:-}")"
 fi
+# Усе, що в env-файлі додано вручну (GALENE_ADMIN_*, ADMIN_WEB_*, GALENE_URL, MIX_CHUNK тощо), зберігаємо при оновленні
+EXTRA_ENV=""
+if [ -f "$ENV_FILE" ]; then
+  EXTRA_ENV="$(grep -Ev '^(RECORDINGS_DIR|DATA_DIR|HOST|PORT|AUTH_USER|AUTH_PASSWORD|DISPLAY_TZ|SOURCE_TZ|QUIET_MINUTES|SESSION_GAP_MINUTES|SCAN_INTERVAL_SEC)=|^[[:space:]]*(#.*)?$' "$ENV_FILE" || true)"
+fi
 AUTH_USER="${AUTH_USER:-${OLD_USER:-recordings}}"
 GENERATED=0
 if [ -z "${AUTH_PASSWORD:-}" ]; then
@@ -93,6 +98,23 @@ QUIET_MINUTES=${QUIET_MINUTES:-5}
 SESSION_GAP_MINUTES=${SESSION_GAP_MINUTES:-10}
 SCAN_INTERVAL_SEC=${SCAN_INTERVAL_SEC:-60}
 EOF
+[ -z "$EXTRA_ENV" ] || printf '%s\n' "$EXTRA_ENV" >> "$ENV_FILE"
+# Адмін-доступ до Galène (кімнати, старт/стоп запису): якщо його ще немає в env, беремо з galenectl.json
+if ! grep -q '^GALENE_ADMIN_PASSWORD=.' "$ENV_FILE"; then
+  CTL_JSON=/home/galene/.config/galene/galenectl.json
+  if [ -f "$CTL_JSON" ] && python3 - "$CTL_JSON" "$ENV_FILE" <<'PY'
+import json, re, sys
+cfg = json.load(open(sys.argv[1]))
+user, pw = cfg.get("admin-username", ""), cfg.get("admin-password", "")
+if not pw or re.search(r"[\s\"'\\$`]", user + pw):
+    sys.exit(1)
+lines = [l for l in open(sys.argv[2]).read().splitlines() if not re.match(r"GALENE_ADMIN_(USER|PASSWORD)=", l)]
+lines += [f"GALENE_ADMIN_USER={user or 'admin'}", f"GALENE_ADMIN_PASSWORD={pw}"]
+open(sys.argv[2], "w").write("\n".join(lines) + "\n")
+PY
+  then log "Адмін-доступ Galène взято з $CTL_JSON"
+  else warn "GALENE_ADMIN_PASSWORD не задано: сторінка кімнат не працюватиме. Додайте GALENE_ADMIN_USER/GALENE_ADMIN_PASSWORD у $ENV_FILE"; fi
+fi
 chmod 0640 "$ENV_FILE"; chown root:galene "$ENV_FILE"
 umask 022
 
