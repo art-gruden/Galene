@@ -8,3 +8,5 @@
 Мікс великих дзвінків: доріжки мікшуються групами по `MIX_CHUNK` (16) у проміжні FLAC — це обходить ліміт ОС на довжину аргументів ffmpeg (помилка `Argument list too long: 'nice'` при сотнях файлів в одному дзвінку).
 
 Автентифікація: `/recordings/` і `/recordings/admin` використовують один логін і пароль (`AUTH_USER`/`AUTH_PASSWORD` у `/etc/galene-recordings.env`). Окремий пароль адмінки можливий лише через `ADMIN_WEB_USER`/`ADMIN_WEB_PASSWORD`.
+
+Юніт `galene-recordings.service` має `ProtectHome=read-only`, тому каталог записів Galène (`RECORDINGS_DIR`) додано в `ReadWritePaths` — без цього перенесення оригіналів у `converted/` падає з `[Errno 30] Read-only file system`.

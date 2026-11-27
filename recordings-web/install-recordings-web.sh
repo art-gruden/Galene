@@ -140,7 +140,8 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=$DATA_DIR
+# RECORDINGS_DIR теж на запис: інакше оригінали не переносяться в converted/ (EROFS)
+ReadWritePaths=$DATA_DIR $RECORDINGS_DIR
 
 [Install]
 WantedBy=multi-user.target
