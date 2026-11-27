@@ -64,7 +64,15 @@ pick() { # pick ИМЯ ПО_УМОЛЧАНИЮ [ИМЯ_В_RECORDINGS]
   if [ -n "${3:-}" ]; then cur="$(env_get "$REC_ENV" "$3")"; [ -n "$cur" ] && { printf '%s' "$cur"; return; }; fi
   printf '%s' "$2"
 }
-AUTH_USER="$(pick AUTH_USER player AUTH_USER)"
+# Єдиний пароль із recordings-web: логін/пароль /player/ синхронізуються з /etc/galene-recordings.env при кожному запуску
+# (пріоритет: змінна оточення > recordings-web > прежній env-файл плеєра > за замовчуванням)
+pick_auth() { # pick_auth ІМʼЯ ЗА_ЗАМОВЧУВАННЯМ
+  local cur="${!1:-}"; [ -n "$cur" ] && { printf '%s' "$cur"; return; }
+  cur="$(env_get "$REC_ENV" "$1")"; [ -n "$cur" ] && { printf '%s' "$cur"; return; }
+  cur="$(env_get "$ENV_FILE" "$1")"; [ -n "$cur" ] && { printf '%s' "$cur"; return; }
+  printf '%s' "$2"
+}
+AUTH_USER="$(pick_auth AUTH_USER player)"
 PORT="$(pick PORT 8100)"
 MAX_UPLOAD_MB="$(pick MAX_UPLOAD_MB 4096)"
 DISPLAY_TZ="$(pick DISPLAY_TZ Europe/Berlin DISPLAY_TZ)"
@@ -74,7 +82,7 @@ GALENE_ADMIN_USER="$(pick GALENE_ADMIN_USER '' GALENE_ADMIN_USER)"
 GALENE_ADMIN_PASSWORD="$(pick GALENE_ADMIN_PASSWORD '' GALENE_ADMIN_PASSWORD)"
 PLAYER_ICE="$(pick PLAYER_ICE '')"
 GENERATED=0
-AUTH_PASSWORD="$(pick AUTH_PASSWORD '' AUTH_PASSWORD)"
+AUTH_PASSWORD="$(pick_auth AUTH_PASSWORD '')"
 if [ -z "$AUTH_PASSWORD" ]; then AUTH_PASSWORD="$(gen_pass)"; GENERATED=1; fi
 if [ -z "$GALENE_ADMIN_PASSWORD" ] && [ -f "$GALENE_CTL_JSON" ]; then
   GALENE_ADMIN_USER="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("admin-username",""))' "$GALENE_CTL_JSON" 2>/dev/null || true)"

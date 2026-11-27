@@ -50,6 +50,11 @@ EXTRA_ENV=""
 if [ -f "$ENV_FILE" ]; then
   EXTRA_ENV="$(grep -Ev '^(RECORDINGS_DIR|DATA_DIR|HOST|PORT|AUTH_USER|AUTH_PASSWORD|DISPLAY_TZ|SOURCE_TZ|QUIET_MINUTES|SESSION_GAP_MINUTES|SCAN_INTERVAL_SEC)=|^[[:space:]]*(#.*)?$' "$ENV_FILE" || true)"
 fi
+# Єдиний пароль для /recordings/ і /recordings/admin: окремі ADMIN_WEB_* прибираємо (щоб лишити їх, запустіть з KEEP_ADMIN_WEB=1)
+if [ "${KEEP_ADMIN_WEB:-0}" != 1 ] && printf '%s\n' "$EXTRA_ENV" | grep -q '^ADMIN_WEB_'; then
+  EXTRA_ENV="$(printf '%s\n' "$EXTRA_ENV" | grep -v '^ADMIN_WEB_' || true)"
+  log "Окремий пароль адмінки (ADMIN_WEB_*) прибрано: /recordings/ і /recordings/admin тепер із єдиним AUTH_USER/AUTH_PASSWORD"
+fi
 AUTH_USER="${AUTH_USER:-${OLD_USER:-recordings}}"
 GENERATED=0
 if [ -z "${AUTH_PASSWORD:-}" ]; then

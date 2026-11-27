@@ -13,7 +13,7 @@
   5. Віддає веб-сторінку-таблицю: дата й час дзвінка | група | загальний запис | записи учасників,
      а над нею кнопки «Старт запису / Стоп запису» для кожної кімнати.
      Сторінка /admin: створення кімнат і користувачів (через адмін-API Galène).
-     Доступ за HTTP Basic: AUTH_USER/AUTH_PASSWORD (записи) і ADMIN_WEB_USER/ADMIN_WEB_PASSWORD (адмінка).
+     Доступ за HTTP Basic: AUTH_USER/AUTH_PASSWORD (записи й адмінка: єдиний пароль; окремий для адмінки — лише якщо задано ADMIN_WEB_USER/ADMIN_WEB_PASSWORD).
      Відео в OGG не потрапляє.
 
 Запуск:  python app.py          (веб-сервіс + фоновий сканер)
@@ -59,8 +59,9 @@ if not re.fullmatch(r"(/[^\s\"'<>\\]*|https?://[^\s\"'<>\\]+)", PLAYER_PATH):
 SOURCE_TZ = os.environ.get("SOURCE_TZ", "")        # пояс, у якому Galène пише імена файлів; порожньо = локальний
 AUTH_USER = os.environ.get("AUTH_USER", "recordings")
 AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "")
-ADMIN_WEB_USER = os.environ.get("ADMIN_WEB_USER", "admin")
-ADMIN_WEB_PASSWORD = os.environ.get("ADMIN_WEB_PASSWORD", "")
+# Єдиний пароль: якщо ADMIN_WEB_* не задані, адмінка використовує AUTH_USER/AUTH_PASSWORD
+ADMIN_WEB_USER = os.environ.get("ADMIN_WEB_USER") or AUTH_USER
+ADMIN_WEB_PASSWORD = os.environ.get("ADMIN_WEB_PASSWORD") or AUTH_PASSWORD
 MOVE_CONVERTED = os.environ.get("MOVE_CONVERTED", "1") != "0"
 CONVERTED_DIRNAME = "converted"
 ACTIVE_SEC = int(os.environ.get("ACTIVE_SEC", "30"))   # файл змінювався менше N с тому → «йде запис»
@@ -797,7 +798,7 @@ def build_app():
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     sec_view = HTTPBasic(realm="Recordings")
-    sec_admin = HTTPBasic(realm="Recordings admin")
+    sec_admin = HTTPBasic(realm="Recordings")
 
     def same(a: str, b: str) -> bool:
         return secrets.compare_digest(a.encode(), b.encode())
@@ -817,7 +818,7 @@ def build_app():
 
     def auth_admin(c: HTTPBasicCredentials = Depends(sec_admin)) -> None:
         if not is_admin(c):
-            deny("Recordings admin")
+            deny("Recordings")
 
     def csrf(request: Request) -> None:
         # Браузер не додасть власний заголовок у міжсайтовому запиті без CORS-перевірки.

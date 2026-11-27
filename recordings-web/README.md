@@ -6,3 +6,5 @@
 Встановлення/оновлення на сервері: `sudo ./install-recordings-web.sh` (після `install-galene.sh`). Налаштування — `/etc/galene-recordings.env`.
 
 Мікс великих дзвінків: доріжки мікшуються групами по `MIX_CHUNK` (16) у проміжні FLAC — це обходить ліміт ОС на довжину аргументів ffmpeg (помилка `Argument list too long: 'nice'` при сотнях файлів в одному дзвінку).
+
+Автентифікація: `/recordings/` і `/recordings/admin` використовують один логін і пароль (`AUTH_USER`/`AUTH_PASSWORD` у `/etc/galene-recordings.env`). Окремий пароль адмінки можливий лише через `ADMIN_WEB_USER`/`ADMIN_WEB_PASSWORD`.
