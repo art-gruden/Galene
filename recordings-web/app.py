@@ -310,7 +310,7 @@ def mix_ogg(inputs: list[tuple[Path, int]], dst: Path) -> None:
     """
     part = dst.with_name(dst.name + ".part")
     tmp = dst.with_name(dst.name + ".mix")
-    level = sorted(inputs, key=lambda x: x[1])      # групи близькі в часі → проміжні файли стискаються (тиша)
+    level = sorted(inputs, key=lambda x: x[1])      # групи близькі в часі
     try:
         if len(level) > MIX_CHUNK:
             tmp.mkdir(exist_ok=True)
@@ -322,12 +322,14 @@ def mix_ogg(inputs: list[tuple[Path, int]], dst: Path) -> None:
                     if len(grp) == 1:
                         nxt.append(grp[0])
                         continue
+                    base = grp[0][1]                    # група мікшується від власного початку, зсув додається на наступному рівні
                     out = tmp / f"s{stage}_{k // MIX_CHUNK:04d}.flac"
-                    _mix_once(grp, out, ["-c:a", "flac", "-ar", "48000", "-f", "flac"], "mix(частина)")
-                    nxt.append((out, 0))
-                    for p, _ in grp:                   # проміжні файли попереднього кроку вже не потрібні
-                        if p.parent == tmp:
-                            p.unlink(missing_ok=True)
+                    _mix_once([(pp, off - base) for pp, off in grp], out,
+                              ["-c:a", "flac", "-ar", "48000", "-f", "flac"], "mix(частина)")
+                    nxt.append((out, base))
+                    for pp, _ in grp:                   # проміжні файли попереднього кроку вже не потрібні
+                        if pp.parent == tmp:
+                            pp.unlink(missing_ok=True)
                 level = nxt
                 stage += 1
             log.info("%s: мікс зібрано з проміжних частин (%d)", dst.parent.name, len(level))
@@ -398,11 +400,20 @@ def process(sess: Session, old: dict | None) -> dict:
         if has_audio(rec.path):
             ogg = f"p{idx:02d}_{ascii_slug(rec.participant)}_{hashlib.sha1(rec.name.encode()).hexdigest()[:6]}.ogg"
             log.info("%s: конвертую %s → %s", sess.id, rec.name, ogg)
-            to_ogg(rec.path, out_dir / ogg)
-            entry.update(has_audio=True, ogg=ogg, size=(out_dir / ogg).stat().st_size,
-                         duration=duration_of(out_dir / ogg),
-                         download_name=download_name(sess, rec.participant))
-            entry["spec"] = ensure_spec(out_dir, ogg, entry["duration"])
+            dur = 0.0
+            try:
+                to_ogg(rec.path, out_dir / ogg)
+                dur = duration_of(out_dir / ogg)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                log.warning("%s: %s не конвертується (%s), пропускаю", sess.id, rec.name, str(exc)[-120:])
+            if dur <= 0:
+                # заголовок без звукових даних (дуже короткий шматок запису): такий OGG не відкривається і ламає мікс
+                (out_dir / ogg).unlink(missing_ok=True)
+                log.warning("%s: %s — немає звукових даних, пропускаю", sess.id, rec.name)
+            else:
+                entry.update(has_audio=True, ogg=ogg, size=(out_dir / ogg).stat().st_size, duration=dur,
+                             download_name=download_name(sess, rec.participant))
+                entry["spec"] = ensure_spec(out_dir, ogg, entry["duration"])
         files.append(entry)
 
     audio = [f for f in files if f["has_audio"]]
