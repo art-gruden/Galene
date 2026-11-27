@@ -63,11 +63,14 @@ AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "")
 ADMIN_WEB_USER = os.environ.get("ADMIN_WEB_USER") or AUTH_USER
 ADMIN_WEB_PASSWORD = os.environ.get("ADMIN_WEB_PASSWORD") or AUTH_PASSWORD
 MOVE_CONVERTED = os.environ.get("MOVE_CONVERTED", "1") != "0"
+# Відеофайли без звуку (камера, демонстрація екрана) нам не потрібні: їх можна видаляти замість перенесення
+DELETE_MUTE = os.environ.get("DELETE_MUTE_ORIGINALS", "1") != "0"
 CONVERTED_DIRNAME = "converted"
 ACTIVE_SEC = int(os.environ.get("ACTIVE_SEC", "30"))   # файл змінювався менше N с тому → «йде запис»
 SPEC_ENABLED = os.environ.get("SPECTROGRAMS", "1") != "0"
 SPEC_PX_PER_SEC = float(os.environ.get("SPEC_PX_PER_SEC", "6"))   # щільність картинки, пікселів на секунду звуку
 SPEC_HEIGHT = int(os.environ.get("SPEC_HEIGHT", "44"))
+SHORT_TRACK_SEC = float(os.environ.get("SHORT_TRACK_SEC", "10"))   # коротші доріжки ховаються у згортку на сторінці
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8090"))
 MIX_BITRATE = os.environ.get("MIX_BITRATE", "64k")
@@ -441,9 +444,22 @@ def process(sess: Session, old: dict | None) -> dict:
     return meta
 
 
-def move_sources(sess: Session) -> None:
-    """Переносить оброблені оригінали в <група>/converted/ (та сама файлова система → атомарний rename)."""
+def move_sources(sess: Session, meta: dict | None = None) -> None:
+    """Переносить оброблені оригінали в <група>/converted/ (та сама файлова система → атомарний rename).
+
+    За DELETE_MUTE_ORIGINALS=1 файли без звукової доріжки (відео й демонстрація екрана) видаляються:
+    у звук вони не потрапляють, а при нестабільному з'єднанні учасника їх бувають тисячі.
+    """
+    mute = {f["source"] for f in (meta or {}).get("files", []) if not f.get("has_audio")} if DELETE_MUTE else set()
+    moved = removed = 0
+    conv = sess.recs[0].path.parent / CONVERTED_DIRNAME if sess.recs else None
     for rec in sess.recs:
+        if rec.name in mute:
+            for p in (rec.path, (conv / rec.name) if conv else None):   # і той, що вже лежить у converted/
+                if p is not None and p.exists():
+                    p.unlink()
+                    removed += 1
+            continue
         if not rec.path.exists():
             continue
         dest_dir = rec.path.parent / CONVERTED_DIRNAME
@@ -454,14 +470,18 @@ def move_sources(sess: Session) -> None:
             n += 1
             dest = dest_dir / f"{rec.name}.{n}"
         os.rename(rec.path, dest)
-        log.info("%s: %s → %s/", sess.id, rec.name, CONVERTED_DIRNAME)
+        moved += 1
+    if moved:
+        log.info("%s: %d оригіналів → %s/", sess.id, moved, CONVERTED_DIRNAME)
+    if removed:
+        log.info("%s: видалено %d файлів без звуку (відео/демонстрація екрана)", sess.id, removed)
 
 
-def safe_move(sess: Session) -> None:
+def safe_move(sess: Session, meta: dict | None = None) -> None:
     try:
-        move_sources(sess)
+        move_sources(sess, meta)
     except OSError as exc:
-        log.error("%s: не вдалося перенести оригінали в %s/: %s", sess.id, CONVERTED_DIRNAME, exc)
+        log.error("%s: не вдалося прибрати оригінали (%s/): %s", sess.id, CONVERTED_DIRNAME, exc)
 
 
 def scan_once() -> None:
@@ -483,14 +503,15 @@ def _scan_once() -> None:
             if old and old.get("signature") == s.signature:
                 if old.get("status") == "ready":
                     if MOVE_CONVERTED:
-                        safe_move(s)  # повтор, якщо минулого разу перенести не вдалося
+                        safe_move(s, old)  # повтор, якщо минулого разу перенести не вдалося
                     continue
                 if old.get("status") == "error" and now - old.get("updated", 0) < RETRY_SEC:
                     continue
             write_meta(s.id, base_meta(s, "processing", old))
-            write_meta(s.id, process(s, old))
+            meta = process(s, old)
+            write_meta(s.id, meta)
             if MOVE_CONVERTED:
-                safe_move(s)
+                safe_move(s, meta)
         except Exception as exc:  # noqa: BLE001 — один збій не повинен зупиняти сканер
             log.exception("%s: помилка обробки", s.id)
             meta = base_meta(s, "error", old)
@@ -591,15 +612,34 @@ def render_files(m: dict) -> str:
                    f'{lane(mx, 0.0, 100.0, "Общая запись")}</div>')
     else:
         out.append("<small>нет звука</small>")
-    for f in m.get("files", []):
-        if f.get("has_audio"):
-            left = max(0.0, (f["start"] - t0) / total * 100)
-            width = min(100.0 - left, max(f["duration"] / total * 100, 0.3))
-            out.append(f'<div class="trk"><div class="lbl"><a href="files/{e(sid)}/{e(f["ogg"])}">⬇ {e(f["participant"])}</a> '
-                       f'<small>{e(human_dur(f["duration"]))} · {e(human_size(f["size"]))}</small></div>'
-                       f'{lane(f, left, width, f["participant"])}</div>')
-        else:
-            out.append(f'<div class="trk mute">{e(f["participant"])} <small>(без звука: видео/экран)</small></div>')
+
+    def trk(f: dict) -> str:
+        left = max(0.0, (f["start"] - t0) / total * 100)
+        width = min(100.0 - left, max(f["duration"] / total * 100, 0.3))
+        return (f'<div class="trk"><div class="lbl"><a href="files/{e(sid)}/{e(f["ogg"])}">⬇ {e(f["participant"])}</a> '
+                f'<small>{e(human_dur(f["duration"]))} · {e(human_size(f["size"]))}</small></div>'
+                f'{lane(f, left, width, f["participant"])}</div>')
+
+    def by_participant(items: list[dict]) -> str:
+        cnt: dict[str, int] = {}
+        for f in items:
+            cnt[f["participant"]] = cnt.get(f["participant"], 0) + 1
+        parts = sorted(cnt.items(), key=lambda kv: -kv[1])
+        return ", ".join(f"{e(n)} — {c}" for n, c in parts)
+
+    main = [f for f in audio if f["duration"] >= SHORT_TRACK_SEC]
+    short = [f for f in audio if f["duration"] < SHORT_TRACK_SEC]
+    mute = [f for f in m.get("files", []) if not f.get("has_audio")]
+    out += [trk(f) for f in main]
+    if short:
+        out.append(f'<details class="fold"><summary>Короткие дорожки (меньше {int(SHORT_TRACK_SEC)} с): {len(short)}'
+                   f' <small>{by_participant(short)}</small></summary>'
+                   + "".join(trk(f) for f in short) + "</details>")
+    if mute:
+        out.append(f'<details class="fold"><summary>Без звука (видео/экран): {len(mute)}'
+                   f' <small>{by_participant(mute)}</small></summary>'
+                   f'<div class="trk mute"><small>Эти файлы записаны Galène для видео или демонстрации экрана и звука не содержат; '
+                   f'в общий микс они не входят.</small></div></details>')
     return "".join(out)
 
 
@@ -664,6 +704,10 @@ button.start {{ background:#c62828; border-color:#c62828; color:#fff; }}
 .roommsg {{ min-height:1.3em; margin:4px 0 14px; font-size:13px; color:var(--mut); }}
 .roommsg.err {{ color:#c62828; }}
 .trk {{ margin:0 0 8px; }} .trk.mute {{ color:var(--mut); }}
+details.fold {{ margin:4px 0 10px; }}
+details.fold > summary {{ cursor:pointer; color:var(--mut); font-size:13.5px; padding:3px 0; }}
+details.fold > summary:hover {{ color:var(--acc); }}
+details.fold[open] > summary {{ margin-bottom:6px; }}
 .lbl {{ line-height:1.3; margin-bottom:2px; }}
 .lane {{ position:relative; height:{SPEC_HEIGHT}px; background:var(--lane); border-radius:4px; overflow:hidden; cursor:pointer; }}
 .lane img {{ position:absolute; top:0; height:100%; display:block; }}
