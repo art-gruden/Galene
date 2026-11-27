@@ -71,7 +71,8 @@ SPEC_HEIGHT = int(os.environ.get("SPEC_HEIGHT", "44"))
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8090"))
 MIX_BITRATE = os.environ.get("MIX_BITRATE", "64k")
-MIX_CHUNK = max(2, int(os.environ.get("MIX_CHUNK", "16")))   # скільки доріжок мікшувати одним викликом ffmpeg
+MIX_DIRECT = max(2, int(os.environ.get("MIX_DIRECT", "200")))   # до стількох доріжок мікшуємо одним викликом ffmpeg (без проміжних файлів)
+MIX_CHUNK = max(2, int(os.environ.get("MIX_CHUNK", "16")))      # якщо доріжок більше: спершу групами по стільки
 PART_BITRATE = os.environ.get("PART_BITRATE", "48k")  # лише якщо copy у OGG не вдався
 FFMPEG = os.environ.get("FFMPEG", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE", "ffprobe")
@@ -306,16 +307,17 @@ def mix_ogg(inputs: list[tuple[Path, int]], dst: Path) -> None:
 
     Усі входи в один виклик ffmpeg не вкладаються: при сотнях файлів (учасники, що багато разів
     перезаходили) команда перевищує ліміт ОС на довжину аргументів (OSError E2BIG). Тому
-    входи мікшуються групами по MIX_CHUNK у проміжні FLAC, потім групи — між собою.
+    входи (якщо їх понад MIX_DIRECT) мікшуються групами по MIX_CHUNK у проміжні OGG 128k (вони в ~3 рази
+    менші за FLAC, дисковий простір на сервері обмежений), потім групи — між собою.
     """
     part = dst.with_name(dst.name + ".part")
     tmp = dst.with_name(dst.name + ".mix")
     level = sorted(inputs, key=lambda x: x[1])      # групи близькі в часі
     try:
-        if len(level) > MIX_CHUNK:
+        if len(level) > MIX_DIRECT:
             tmp.mkdir(exist_ok=True)
             stage = 0
-            while len(level) > MIX_CHUNK:
+            while len(level) > MIX_DIRECT:
                 nxt: list[tuple[Path, int]] = []
                 for k in range(0, len(level), MIX_CHUNK):
                     grp = level[k:k + MIX_CHUNK]
@@ -323,9 +325,9 @@ def mix_ogg(inputs: list[tuple[Path, int]], dst: Path) -> None:
                         nxt.append(grp[0])
                         continue
                     base = grp[0][1]                    # група мікшується від власного початку, зсув додається на наступному рівні
-                    out = tmp / f"s{stage}_{k // MIX_CHUNK:04d}.flac"
+                    out = tmp / f"s{stage}_{k // MIX_CHUNK:04d}.ogg"
                     _mix_once([(pp, off - base) for pp, off in grp], out,
-                              ["-c:a", "flac", "-ar", "48000", "-f", "flac"], "mix(частина)")
+                              ["-c:a", "libopus", "-b:a", "128k", "-f", "ogg"], "mix(частина)")
                     nxt.append((out, base))
                     for pp, _ in grp:                   # проміжні файли попереднього кроку вже не потрібні
                         if pp.parent == tmp:
