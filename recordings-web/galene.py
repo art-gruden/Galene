@@ -30,11 +30,16 @@ PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 STATE_FILE = Path(os.environ.get("DATA_DIR", "/var/lib/galene-recordings")) / "recorder.json"
 
 RECORDER_USER = "_recorder"
-ROLES = {"op": "Оператор (керує кімнатою, запис)", "present": "Учасник (камера, мікрофон)",
+ROLES = {"op": "Оператор (керує кімнатою, запис)",
+         "present-record": "Учасник із записом (камера, мікрофон, /record)",
+         "present": "Учасник (камера, мікрофон)",
          "observe": "Глядач (лише перегляд)"}
+NAMED_ROLES = {"op", "present", "observe"}   # набори прав, які Galène знає за назвою
 GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 # Повний набір прав для кожної ролі (як у Galène group/description.go) — для токенів-посилань
-PERMS = {"op": ["op", "present", "message", "caption", "token"], "present": ["present", "message"], "observe": []}
+PERMS = {"op": ["op", "present", "message", "caption", "token"],
+         "present-record": ["present", "message", "record"],   # право «record» дає команди /record і /unrecord
+         "present": ["present", "message"], "observe": []}
 TOKEN_DAYS = max(1, int(os.environ.get("TOKEN_DAYS", "30")))   # скільки днів діє посилання для входу
 USER_RE = re.compile(r"^[\w.@-]{1,64}$")
 
@@ -147,9 +152,20 @@ def delete_room(name: str) -> None:
 # Користувачі
 # ---------------------------------------------------------------------------
 def _perm_name(p) -> str:
+    """Значення permissions від Galène → наша роль (назва набору або список прав)."""
     if isinstance(p, str):
         return p
+    if isinstance(p, list):
+        want = sorted(p)
+        for role, perms in PERMS.items():
+            if sorted(perms) == want:
+                return role
     return "custom"
+
+
+def _perm_value(role: str):
+    """Що надсилати Galène: назву набору або явний список прав (для ролей, яких Galène не знає)."""
+    return role if role in NAMED_ROLES else PERMS[role]
 
 
 def list_users(group: str) -> dict:
@@ -187,7 +203,7 @@ def put_user(group: str, user: str, role: str, password: str | None) -> str | No
         if e.status != 404:
             raise
         exists = False
-    api("PUT", path, {"permissions": role})
+    api("PUT", path, {"permissions": _perm_value(role)})
     generated = None
     if not exists and not password:
         password = generated = gen_password()
@@ -205,7 +221,7 @@ def put_wildcard(group: str, role: str, password: str | None) -> None:
     if role not in ROLES:
         raise GaleneError(400, "Невідома роль")
     path = _gq(group) + "/.wildcard-user"
-    api("PUT", path, {"permissions": role})
+    api("PUT", path, {"permissions": _perm_value(role)})
     if password:
         api("POST", path + "/.password", password)
     else:

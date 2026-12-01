@@ -33,6 +33,7 @@ td.act { text-align:right; white-space:nowrap; }
 #toast.err { background:var(--bad); color:#fff; }
 .secret { border:1px dashed var(--ok); background:var(--bg); padding:10px 12px; border-radius:8px; margin:10px 0; }
 .secret table { margin:8px 0; } .secret td { padding:4px 8px; }
+.warn-line { color:var(--bad); margin:6px 0; }
 .badge { font-size:12px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); color:var(--mut); }
 details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 </style></head>
@@ -50,9 +51,10 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
     <label class="chk"><input type="checkbox" name="public"> показувати на головній Galène</label>
     <label class="wide">Учасники кімнати — імена через кому <span id="ulimit" class="mut"></span>
       <textarea name="users" placeholder="olena, petro, maria-k"></textarea>
-      <small>Кожному буде створено користувача з роллю «Учасник (камера, мікрофон)» і власним паролем. Паролі й особисті посилання
+      <small>Кожному буде створено користувача з обраною нижче роллю і власним паролем. Паролі й особисті посилання
       для входу покажуться один раз після створення. Лишіть поле порожнім, якщо користувачі не потрібні.</small>
     </label>
+    <label>Роль учасників<select id="newroom-role" name="role"></select></label>
     <button class="pri" type="submit">Створити кімнату</button>
   </form>
 </section>
@@ -65,6 +67,7 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 (function () {
   var roomsEl = document.getElementById('rooms'), secretEl = document.getElementById('secret'), toastEl = document.getElementById('toast');
   var roles = {}, maxUsers = 50, tokenDays = 30, toastTimer;
+  var DEFAULT_ROLE = 'present-record';   // новим учасникам одразу дозволяємо /record
 
   function toast(t, err) {
     toastEl.textContent = t; toastEl.className = err ? 'err' : ''; toastEl.style.display = 'block';
@@ -93,7 +96,8 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
   }
   function roleSelect(val) {
     var s = el('select', { name: 'role' });
-    Object.keys(roles).forEach(function (k) { var o = el('option', { value: k, text: roles[k] }); if (k === val) o.selected = true; s.appendChild(o); });
+    Object.keys(roles).forEach(function (k) { s.appendChild(el('option', { value: k, text: roles[k] })); });
+    if (roles[val]) s.value = val;
     return s;
   }
   function copyBtn(text) {
@@ -158,6 +162,10 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
       el('span', {}, [el('a', { href: r.link, target: '_blank', rel: 'noopener', text: r.link })])
     ]));
     if (r.description) card.appendChild(el('p', { 'class': 'mut', text: r.description }));
+    if (!r.allowRecording) {
+      card.appendChild(el('p', { 'class': 'warn-line', text:
+        'Запис у кімнаті вимкнено: команда /record не працюватиме в оператора. Увімкніть «запис» і збережіть.' }));
+    }
 
     // Налаштування
     var f = el('form', { 'class': 'row' }, [
@@ -206,9 +214,11 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 
     var uf = el('form', { 'class': 'row', style: 'margin-top:10px' }, [
       el('label', {}, ["Імена через кому (до " + maxUsers + ")", el('input', { type: 'text', name: 'user', required: '', placeholder: 'olena, petro' })]),
-      el('label', {}, ['Роль', roleSelect('present')]),
+      el('label', {}, ['Роль', roleSelect(DEFAULT_ROLE)]),
       el('button', { type: 'submit', 'class': 'pri', text: 'Додати користувачів' })
     ]);
+    uf.appendChild(el('p', { 'class': 'mut', style: 'flex:1 1 100%; margin:4px 0 0',
+      text: 'Роль «Учасник із записом» (типова) дозволяє вмикати й вимикати запис командами /record і /unrecord у чаті кімнати, не даючи інших прав оператора.' }));
     uf.onsubmit = function (ev) {
       ev.preventDefault();
       var names = uf.user.value;
@@ -256,6 +266,8 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
     call('GET', 'api/admin/rooms').then(function (j) {
       roles = j.roles; maxUsers = j.maxUsers || maxUsers; tokenDays = j.tokenDays || tokenDays;
       document.getElementById('ulimit').textContent = '(1–' + maxUsers + ')';
+      var nrRole = document.getElementById('newroom-role');
+      if (!nrRole.options.length) { nrRole.replaceChildren(...roleSelect(DEFAULT_ROLE).children); nrRole.value = DEFAULT_ROLE; }
       roomsEl.textContent = '';
       if (!j.rooms.length) roomsEl.appendChild(el('p', { 'class': 'mut', text: 'Кімнат поки немає — створіть першу вище.' }));
       j.rooms.forEach(function (r) { roomsEl.appendChild(roomCard(r)); });
@@ -271,7 +283,7 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
       allowRecording: nf.allowRecording.checked, public: nf.public.checked
     }).then(function () {
       if (!users) { toast('Кімнату «' + name + '» створено'); nf.reset(); load(); return; }
-      return call('POST', 'api/admin/rooms/' + encodeURIComponent(name) + '/users', { users: users, role: 'present' })
+      return call('POST', 'api/admin/rooms/' + encodeURIComponent(name) + '/users', { users: users, role: nf.role.value || DEFAULT_ROLE })
         .then(function (j) {
           toast('Кімнату «' + name + '» створено, користувачів: ' + (j.created || []).length);
           nf.reset(); load();
