@@ -50,8 +50,8 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
     <label class="chk"><input type="checkbox" name="public"> показувати на головній Galène</label>
     <label class="wide">Учасники кімнати — імена через кому <span id="ulimit" class="mut"></span>
       <textarea name="users" placeholder="olena, petro, maria-k"></textarea>
-      <small>Кожному буде створено користувача з роллю «Учасник (камера, мікрофон)» і власним паролем. Паролі
-      покажуться один раз після створення. Лишіть поле порожнім, якщо користувачі не потрібні.</small>
+      <small>Кожному буде створено користувача з роллю «Учасник (камера, мікрофон)» і власним паролем. Паролі й особисті посилання
+      для входу покажуться один раз після створення. Лишіть поле порожнім, якщо користувачі не потрібні.</small>
     </label>
     <button class="pri" type="submit">Створити кімнату</button>
   </form>
@@ -64,7 +64,7 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 <script>
 (function () {
   var roomsEl = document.getElementById('rooms'), secretEl = document.getElementById('secret'), toastEl = document.getElementById('toast');
-  var roles = {}, maxUsers = 50, toastTimer;
+  var roles = {}, maxUsers = 50, tokenDays = 30, toastTimer;
 
   function toast(t, err) {
     toastEl.textContent = t; toastEl.className = err ? 'err' : ''; toastEl.style.display = 'block';
@@ -121,20 +121,34 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
   function showSecrets(room, link, created, errors) {
     var tb = el('tbody');
     created.forEach(function (c) {
-      tb.appendChild(el('tr', {}, [el('td', {}, [el('code', { text: c.user })]), el('td', {}, [el('code', { text: c.password })])]));
+      var cell = c.link
+        ? el('td', {}, [el('a', { href: c.link, target: '_blank', rel: 'noopener', text: c.link }), document.createTextNode(' '), copyBtn(c.link)])
+        : el('td', { 'class': 'mut', text: '—' });
+      tb.appendChild(el('tr', {}, [el('td', {}, [el('code', { text: c.user })]), el('td', {}, [el('code', { text: c.password })]), cell]));
     });
-    var plain = 'Кімната: ' + room + '\nПосилання: ' + link + '\n\n'
-      + created.map(function (c) { return c.user + ' — ' + c.password; }).join('\n');
+    var plain = 'Кімната: ' + room + '\nПосилання на кімнату: ' + link + '\n\n'
+      + created.map(function (c) { return c.user + ' — ' + c.password + (c.link ? '\n  вхід за посиланням: ' + c.link : ''); }).join('\n');
     var kids = [
-      el('b', { text: 'Користувачі створені. Паролі показуються один раз — збережіть їх зараз.' }), el('br'),
-      document.createTextNode('Посилання: '), el('code', { text: link }),
-      el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Користувач' }), el('th', { text: 'Пароль' })])]), tb]),
+      el('b', { text: 'Користувачі створені. Паролі й посилання показуються один раз — збережіть їх зараз.' }), el('br'),
+      document.createTextNode('Кімната: '), el('code', { text: link }),
+      el('p', { 'class': 'mut', text: 'Посилання для входу діє ' + tokenDays + ' днів: людина заходить під своїм іменем і зі своїми правами, пароль вводити не треба. Пароль потрібен для звичайного входу через форму Galène.' }),
+      el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Користувач' }), el('th', { text: 'Пароль' }), el('th', { text: 'Посилання для входу' })])]), tb]),
       copyBtn(plain)
     ];
     if (errors && errors.length) {
       kids.push(el('p', { 'class': 'mut', text: 'Не створено: ' + errors.join('; ') }));
     }
     secretBox(kids);
+  }
+
+  function showLink(room, j) {
+    secretBox([
+      el('b', { text: 'Посилання для входу — ' + j.user }), el('br'),
+      document.createTextNode('Кімната: '), el('code', { text: room }),
+      document.createTextNode('  Права: '), el('code', { text: roles[j.role] || j.role }), el('br'),
+      el('p', {}, [el('a', { href: j.url, target: '_blank', rel: 'noopener', text: j.url }), document.createTextNode(' '), copyBtn(j.url)]),
+      el('p', { 'class': 'mut', text: 'Діє ' + j.days + ' днів (до ' + j.expires.replace('T', ' ').replace('Z', ' UTC') + '). Хто перейде за посиланням, зайде в кімнату під іменем «' + j.user + '» і з цими правами, не вводячи пароль. Посилання особисте — не публікуйте його.' })
+    ]);
   }
 
   function roomCard(r) {
@@ -178,10 +192,15 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
           showSecret(r.name, u.name, pw, r.link);
         }));
       } });
+      var linkBtn = el('button', { type: 'button', text: 'Посилання', title: 'Створити посилання для входу без пароля', onclick: function () {
+        run(call('POST', userUrl(r.name, u.name) + '/link', { role: u.role }).then(function (j) {
+          showLink(r.name, j);
+        }));
+      } });
       var delBtn = el('button', { type: 'button', 'class': 'del', text: 'Видалити', onclick: function () {
         if (confirm('Видалити користувача «' + u.name + '»?')) run(call('DELETE', userUrl(r.name, u.name)), 'Користувача видалено');
       } });
-      tb.appendChild(el('tr', {}, [el('td', { text: u.name }), el('td', { text: roles[u.role] || u.role }), el('td', { 'class': 'act' }, [pwBtn, ' ', delBtn])]));
+      tb.appendChild(el('tr', {}, [el('td', { text: u.name }), el('td', { text: roles[u.role] || u.role }), el('td', { 'class': 'act' }, [linkBtn, ' ', pwBtn, ' ', delBtn])]));
     });
     card.appendChild(el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: "Ім'я" }), el('th', { text: 'Роль' }), el('th')])]), tb]));
 
@@ -235,7 +254,7 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 
   function load() {
     call('GET', 'api/admin/rooms').then(function (j) {
-      roles = j.roles; maxUsers = j.maxUsers || maxUsers;
+      roles = j.roles; maxUsers = j.maxUsers || maxUsers; tokenDays = j.tokenDays || tokenDays;
       document.getElementById('ulimit').textContent = '(1–' + maxUsers + ')';
       roomsEl.textContent = '';
       if (!j.rooms.length) roomsEl.appendChild(el('p', { 'class': 'mut', text: 'Кімнат поки немає — створіть першу вище.' }));

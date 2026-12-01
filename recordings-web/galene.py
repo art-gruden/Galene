@@ -16,6 +16,7 @@ import secrets
 import ssl
 import threading
 import time
+import datetime as _dt
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,6 +33,9 @@ RECORDER_USER = "_recorder"
 ROLES = {"op": "Оператор (керує кімнатою, запис)", "present": "Учасник (камера, мікрофон)",
          "observe": "Глядач (лише перегляд)"}
 GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+# Повний набір прав для кожної ролі (як у Galène group/description.go) — для токенів-посилань
+PERMS = {"op": ["op", "present", "message", "caption", "token"], "present": ["present", "message"], "observe": []}
+TOKEN_DAYS = max(1, int(os.environ.get("TOKEN_DAYS", "30")))   # скільки днів діє посилання для входу
 USER_RE = re.compile(r"^[\w.@-]{1,64}$")
 
 _state_lock = threading.Lock()
@@ -214,6 +218,39 @@ def delete_wildcard(group: str) -> None:
 
 def room_link(group: str) -> str:
     return f"{PUBLIC_URL}/group/{urllib.parse.quote(group)}/" if PUBLIC_URL else f"/group/{group}/"
+
+
+def create_token(group: str, username: str, role: str = "present", days: int | None = None) -> dict:
+    """Посилання для входу в кімнату: вхід під своїм іменем і зі своїми правами, без введення пароля.
+
+    Galène не вміє приймати пароль із URL, тому запрошення — це токен (stateful token):
+    у ньому зашиті ім'я, права й строк дії.
+    """
+    check_group_name(group)
+    check_user_name(username)
+    if role not in ROLES:
+        raise GaleneError(400, "Невідома роль")
+    days = days or TOKEN_DAYS
+    expires = (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    body = {"username": username, "permissions": PERMS[role], "expires": expires}
+    url = f"{GALENE_URL}/galene-api/v0{_gq(group)}/.tokens/"
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Authorization": _auth_header(), "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10, context=_ssl_ctx()) as r:
+            loc = r.headers.get("Location") or ""
+    except urllib.error.HTTPError as e:
+        text = e.read().decode("utf-8", "replace").strip()[:200]
+        if e.code == 401:
+            text = "Galène відхилила адмін-логін (GALENE_ADMIN_USER/GALENE_ADMIN_PASSWORD)"
+        raise GaleneError(e.code, text or e.reason) from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise GaleneError(0, f"Galène недоступна: {e}") from None
+    token = loc.rstrip("/").rsplit("/", 1)[-1]
+    if not token:
+        raise GaleneError(502, "Galène не повернула токен входу")
+    return {"user": username, "role": role, "token": token, "days": days, "expires": expires,
+            "url": f"{room_link(group)}?token={urllib.parse.quote(token)}"}
 
 
 # ---------------------------------------------------------------------------

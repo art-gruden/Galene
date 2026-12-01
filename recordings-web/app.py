@@ -1033,7 +1033,8 @@ def build_app():
                               "allowRecording": bool(d.get("allow-recording")),
                               "public": bool(d.get("public")), "maxClients": d.get("max-clients", 0),
                               "link": galene.room_link(name), **galene.list_users(name)})
-            return {"rooms": rooms, "roles": galene.ROLES, "maxUsers": MAX_BULK_USERS}
+            return {"rooms": rooms, "roles": galene.ROLES, "maxUsers": MAX_BULK_USERS,
+                    "tokenDays": galene.TOKEN_DAYS}
         return wrap(build)
 
     @app.post("/api/admin/rooms", dependencies=adm)
@@ -1068,7 +1069,12 @@ def build_app():
                     if password is None:             # користувач уже існував → ставимо йому новий пароль
                         password = galene.gen_password()
                         galene.put_user(name, u, body.role, password)
-                    created.append({"user": u, "password": password})
+                    link = ""
+                    try:
+                        link = galene.create_token(name, u, body.role)["url"]
+                    except galene.GaleneError as exc:          # посилання не критичне: пароль уже є
+                        errors.append(f"{u}: посилання не створено ({exc.message})")
+                    created.append({"user": u, "password": password, "link": link})
                 except galene.GaleneError as exc:
                     errors.append(f"{u}: {exc.message}")
             return {"created": created, "errors": errors, "link": galene.room_link(name)}
@@ -1078,6 +1084,11 @@ def build_app():
     def admin_put_user(name: str, user: str, body: UserIn) -> dict:
         generated = wrap(galene.put_user, name, user, body.role, body.password or None)
         return {"ok": True, "password": generated}
+
+    @app.post("/api/admin/rooms/{name}/users/{user}/link", dependencies=adm)
+    def admin_user_link(name: str, user: str, body: UserIn) -> dict:
+        """Посилання для входу: токен з іменем і правами користувача (пароль вводити не треба)."""
+        return wrap(galene.create_token, name, user, body.role)
 
     @app.delete("/api/admin/rooms/{name}/users/{user}", dependencies=adm)
     def admin_delete_user(name: str, user: str) -> dict:

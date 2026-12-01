@@ -48,7 +48,7 @@ fi
 # Усе, що в env-файлі додано вручну (GALENE_ADMIN_*, ADMIN_WEB_*, GALENE_URL, MIX_CHUNK тощо), зберігаємо при оновленні
 EXTRA_ENV=""
 if [ -f "$ENV_FILE" ]; then
-  EXTRA_ENV="$(grep -Ev '^(RECORDINGS_DIR|DATA_DIR|HOST|PORT|AUTH_USER|AUTH_PASSWORD|DISPLAY_TZ|SOURCE_TZ|QUIET_MINUTES|SESSION_GAP_MINUTES|SCAN_INTERVAL_SEC)=|^[[:space:]]*(#.*)?$' "$ENV_FILE" || true)"
+  EXTRA_ENV="$(grep -Ev '^(RECORDINGS_DIR|DATA_DIR|HOST|PORT|AUTH_USER|AUTH_PASSWORD|DISPLAY_TZ|PUBLIC_URL|SOURCE_TZ|QUIET_MINUTES|SESSION_GAP_MINUTES|SCAN_INTERVAL_SEC)=|^[[:space:]]*(#.*)?$' "$ENV_FILE" || true)"
 fi
 # Єдиний пароль для /recordings/ і /recordings/admin: окремі ADMIN_WEB_* прибираємо (щоб лишити їх, запустіть з KEEP_ADMIN_WEB=1)
 if [ "${KEEP_ADMIN_WEB:-0}" != 1 ] && printf '%s\n' "$EXTRA_ENV" | grep -q '^ADMIN_WEB_'; then
@@ -98,6 +98,7 @@ PORT=$PORT
 AUTH_USER=$AUTH_USER
 AUTH_PASSWORD=$AUTH_PASSWORD
 DISPLAY_TZ=$DISPLAY_TZ
+PUBLIC_URL=${DOMAIN:+https://$DOMAIN}
 SOURCE_TZ=${SOURCE_TZ:-}
 QUIET_MINUTES=${QUIET_MINUTES:-5}
 SESSION_GAP_MINUTES=${SESSION_GAP_MINUTES:-10}
