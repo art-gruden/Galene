@@ -30,11 +30,13 @@ sudo ./install-galene-player.sh
 Журнал: `journalctl -u galene-player -f`. Перезапуск: `sudo systemctl restart galene-player`.
 
 ## Використання
-1. **Кімната.** «＋ Кімната» → вибрати зі списку або ввести назву. На кожну кімнату свій канал: свій плейлист, гучність і стан.
+1. **Кімната.** У списку вгорі видно і канали плеєра, і решту кімнат Galène: вибір кімнати з групи «Кімнати Galène (додати)» одразу створює для неї канал і перемикає плеєр. Кнопка ⟳ оновлює список, «＋ Кімната» додає кімнату вручну (якщо адмін-доступу Galène немає). На кожну кімнату свій канал: свій плейлист, гучність і стан.
 2. **Бібліотека.** «＋ Завантажити файли» (кнопка або перетягування, поступ по кожному файлу), «＋ За посиланням» (завантажити за URL на сервер), «＋ Записи дзвінків» (із recordings-web). Файл перевіряється (`ffprobe`), сонограма будується **один раз** у фоні й зберігається разом із файлом. Можна перейменувати, прослухати в браузері, видалити (файл, який використовує розклад, видалити не можна).
 3. **Плейлист.** «＋» біля файла додає його в плейлист каналу. У кожної позиції є «Початок» і «Кінець» (`90`, `1:30`, `1:02:03.5`). Повтор позиції й повтор плейлиста, гучність 0–200 %, пауза, перемотування кліком по сонограмі, попередня/наступна.
 4. **Розклад.** «Розклад» → «＋ Завдання»: кімната, записи (і фрагменти) для програвання, час, повтор (один раз / щодня / за днями тижня), що робити, якщо в кімнаті вже грає плейлист (пропустити чи перервати), повтор плейлиста, гучність. Часовий пояс — `DISPLAY_TZ` (Europe/Berlin, перехід на літній час враховується). Кнопка ▶ запускає завдання одразу. Якщо служба була вимкнена в момент запуску довше за `SCHEDULE_GRACE_SEC` (120 с), завдання позначається «пропущено» і заднім числом не виконується.
 5. **Ефір.** Після завершення плейлиста плеєр вимикає потік через 5 с і виходить із кімнати через 60 с. Пауза тримає з'єднання до 15 хвилин.
+6. **Якість зв'язку.** Таблиця по кожному учаснику кімнати за даними Galène (`/galene-api/v0/.stats`, потрібен адмін-доступ), оновлення раз на 5 с: «до учасника» — потік від сервера до нього (RTT, втрати, бітрейт), «від учасника» — його мікрофон до сервера. Жовтий — втрати від 1 % або RTT від 200 мс, червоний — від 5 % або 400 мс.
+7. **Журнал.** Події сервера в окремому полі (висоту можна тягнути), кнопки «Копіювати» і «Очистити».
 
 ## Налаштування (`/etc/galene-player.env`)
 | Змінна | За замовчуванням | Значення |
@@ -55,7 +57,7 @@ sudo ./install-galene-player.sh
 Після правки: `sudo systemctl restart galene-player`.
 
 ## API (Basic-авторизація; для не-GET потрібен заголовок `X-Requested-With: player-ui`)
-`GET /api/state` · `GET /api/events` (SSE) · `GET /api/rooms` · `POST /api/channels` · `DELETE /api/channels/{room}` · `PUT /api/playlist/{room}` · `POST /api/playlist/{room}/append` · `POST /api/cmd/{room}` (`play pause stop seek next prev volume loop leave`) · `GET|POST /api/library` · `POST /api/library/import` · `GET /api/recordings` · `PATCH|DELETE /api/library/{id}` · `GET /api/library/{id}/spec.png` · `GET /api/library/{id}/audio` · `GET|POST /api/schedules` · `PUT|DELETE /api/schedules/{id}` · `POST /api/schedules/{id}/run`.
+`GET /api/state` · `GET /api/events` (SSE) · `GET /api/rooms` (`{rooms, error, admin}`) · `GET /api/quality/{room}` · `POST /api/channels` · `DELETE /api/channels/{room}` · `PUT /api/playlist/{room}` · `POST /api/playlist/{room}/append` · `POST /api/cmd/{room}` (`play pause stop seek next prev volume loop leave`) · `GET|POST /api/library` · `POST /api/library/import` · `GET /api/recordings` · `PATCH|DELETE /api/library/{id}` · `GET /api/library/{id}/spec.png` · `GET /api/library/{id}/audio` · `GET|POST /api/schedules` · `PUT|DELETE /api/schedules/{id}` · `POST /api/schedules/{id}/run`.
 
 ## Будова
 - `server/playerd.py` — HTTP/SSE, стан (`state.json`), автопродовження після перезапуску; `channel.py` — канал кімнати (плейлист, статуси, перепідключення з наростаючою паузою); `audio.py` — ffmpeg → кадри 20 мс → Opus, темп за годинником; `galene_ws.py` — протокол Galène (WebSocket, offer/answer/ICE, токени); `library.py` + `spectrogram.py` — сховище файлів і сонограми; `scheduler.py` — розклад.

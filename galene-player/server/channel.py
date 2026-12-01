@@ -99,6 +99,13 @@ class Channel:
             "has_password": bool(self.profile.get("password")),
         }
 
+    def participants(self) -> tuple[dict, str]:
+        """Імена учасників кімнати (id → ім'я) і власний id плеєра, поки сесія відкрита."""
+        sess = self._sess
+        if sess is None or sess.closed:
+            return {}, ""
+        return ({uid: (u or {}).get("username") or "" for uid, u in sess.users.items()}, sess.id)
+
     def to_dict(self) -> dict:
         return {"profile": self.profile, "playlist": self.playlist, "index": self.index, "pos": round(self.position(), 2),
                 "volume": self.volume, "loop_playlist": self.loop_playlist, "loop_item": self.loop_item,

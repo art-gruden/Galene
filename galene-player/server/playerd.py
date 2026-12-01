@@ -45,6 +45,7 @@ class Hub:
         self.library = Library(settings.DATA_DIR / "library", on_change=lambda: self.loop.call_soon_threadsafe(self._notify_library))
         self.scheduler = Scheduler(self)
         self.rooms_cache: tuple[float, list[str]] = (0.0, [])
+        self.rooms_error = ""
         self._flush = None
         self._save_handle = None
         self._dirty_save = False
@@ -173,8 +174,11 @@ class Hub:
             try:
                 cache = galene_ws.list_rooms()
             except galene_ws.GaleneError as e:
+                self.rooms_error = e.message
                 self.log("warn", f"список кімнат Galène недоступний: {e.message}")
                 cache = cache or []
+            else:
+                self.rooms_error = ""
             self.rooms_cache = (time.time(), cache)
         return cache
 
@@ -336,7 +340,26 @@ def build_app():
     @app.get("/api/rooms", dependencies=[Depends(auth)])
     async def api_rooms():
         hub.rooms_cache = (0.0, hub.rooms_cache[1])
-        return await run_in_threadpool(hub.rooms)
+        rooms = await run_in_threadpool(hub.rooms)
+        return {"rooms": rooms, "error": hub.rooms_error, "admin": galene_ws.admin_configured()}
+
+    @app.get("/api/quality/{room:path}", dependencies=[Depends(auth)])
+    async def api_quality(room: str):
+        """Якість зв'язку всіх учасників кімнати за даними Galène (/.stats)."""
+        ch = hub.channels.get(room)
+        if ch is None:
+            raise HTTPException(404, "Такого каналу немає")
+        names, me = ch.participants()
+        try:
+            raw = await run_in_threadpool(galene_ws.group_stats, room)
+        except galene_ws.GaleneError as e:
+            return {"room": room, "participants": [], "error": e.message}
+        out = []
+        for c in raw:
+            out.append({"id": c["id"], "name": names.get(c["id"], ""), "self": c["id"] == me,
+                        "up": c["up"], "down": c["down"]})
+        out.sort(key=lambda p: (not p["self"], (p["name"] or "~").lower()))
+        return {"room": room, "participants": out, "error": ""}
 
     # --- каналы
     class ChannelIn(BaseModel):

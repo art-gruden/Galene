@@ -22,8 +22,9 @@
     <div class="room-head">
       <h2>Кімната</h2>
       <div class="actions">
-        <select id="ch-select" aria-label="Канал"></select>
+        <select id="ch-select" aria-label="Кімната"></select>
         <button id="ch-add" type="button">＋ Кімната</button>
+        <button id="ch-refresh" type="button" title="Оновити список кімнат Galène">⟳</button>
       </div>
     </div>
     <div id="ch-empty" class="muted" hidden>Каналів поки немає. Додайте кімнату Galène, у яку сервер транслюватиме записи.</div>
@@ -36,6 +37,7 @@
       <button id="ch-del" type="button" title="Видалити канал (плейлист і налаштування)">Видалити канал</button>
     </div>
     <p id="ch-error" class="note" hidden></p>
+    <p id="rooms-note" class="muted small" hidden></p>
     <details id="ch-settings" class="chat" hidden>
       <summary>Як сервер входить у кімнату</summary>
       <form id="ch-form">
@@ -93,6 +95,23 @@
     </div>
   </section>
 
+  <!-- ЯКІСТЬ ЗВ'ЯЗКУ -->
+  <section class="card" id="q-card" hidden>
+    <div class="room-head">
+      <h2>Якість зв'язку <span id="q-count" class="muted small"></span></h2>
+      <div class="actions"><label class="inline"><input id="q-auto" type="checkbox" checked> оновлювати</label></div>
+    </div>
+    <p class="muted small" style="margin:0 0 8px">Дані Galène по кожному учаснику кімнати. «До учасника» — потік від сервера
+      (RTT і втрати показують, як він чує); «від учасника» — його мікрофон до сервера.</p>
+    <div class="q-wrap">
+      <table class="q-table">
+        <thead><tr><th>Учасник</th><th>До учасника</th><th>Від учасника</th></tr></thead>
+        <tbody id="q-body"></tbody>
+      </table>
+    </div>
+    <p id="q-note" class="muted small"></p>
+  </section>
+
   <!-- ПЛЕЙЛИСТ -->
   <section class="card" id="pl-card" hidden>
     <div class="list-head">
@@ -134,8 +153,14 @@
 
   <!-- ЖУРНАЛ -->
   <section class="card">
-    <h2>Журнал</h2>
-    <div id="log" class="log"></div>
+    <div class="room-head">
+      <h2>Журнал</h2>
+      <div class="actions">
+        <button id="log-copy" type="button">Копіювати</button>
+        <button id="log-clear" type="button">Очистити</button>
+      </div>
+    </div>
+    <div id="log" class="log" role="log" aria-label="Журнал подій сервера"></div>
   </section>
 </main>
 

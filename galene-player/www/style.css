@@ -145,7 +145,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .q-table .poor .dot, .users .poor .dot, .dot.poor { background: var(--q-poor); }
 .q-table tr.poor td.loss { color: var(--q-poor); font-weight: 600; }
 .q-table tr.fair td.loss { color: var(--q-fair); font-weight: 600; }
-.q-table th:nth-child(n+2):nth-child(-n+6) { text-align: right; }
 
 
 /* === сервер-плеєр (v2) === */
@@ -185,3 +184,13 @@ dialog form { margin-top: 6px; }
 .toast[hidden] { display: none; }
 .time { min-width: 170px; }
 .sch-table th:nth-child(n+2):nth-child(-n+6) { text-align: left; }
+
+/* --- таблиця якості: імена учасників --- */
+.q-table td.nm { font-weight: 600; }
+.q-table td.nm .me { font-weight: 400; color: var(--muted); }
+.q-table td.good { color: var(--muted); }
+.q-table td.fair { color: var(--q-fair); }
+.q-table td.poor { color: var(--q-poor); font-weight: 600; }
+
+/* --- журнал в окремому полі --- */
+.log { border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft, transparent); padding: 8px 10px; height: 220px; max-height: 60vh; resize: vertical; }

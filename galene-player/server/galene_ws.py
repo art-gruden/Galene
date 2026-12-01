@@ -70,6 +70,37 @@ def list_rooms() -> list[str]:
     return sorted(str(x).strip("/") for x in (data or []))
 
 
+def group_stats(group: str) -> list[dict]:
+    """Статистика учасників кімнати з адмін-API Galène (/.stats): RTT, втрати, бітрейт по кожному потоку.
+
+    up — те, що учасник відправляє на сервер, down — те, що сервер відправляє учаснику.
+    """
+    if not admin_configured():
+        return []
+    data, _ = _admin_api("GET", "/.stats")
+    for g in (data or []):
+        if (g or {}).get("name") != group:
+            continue
+        out = []
+        for c in (g.get("clients") or []):
+            out.append({"id": c.get("id", ""),
+                        "up": _conn_stats(c.get("up")), "down": _conn_stats(c.get("down"))})
+        return out
+    return []
+
+
+def _conn_stats(conns) -> dict | None:
+    """Зводить усі доріжки напрямку в одне: сумарний бітрейт, найгірші втрати, середній RTT."""
+    tracks = [t for c in (conns or []) for t in (c.get("tracks") or [])]
+    if not tracks:
+        return None
+    rtts = [t["rtt"] for t in tracks if t.get("rtt")]
+    return {"kbps": round(sum(t.get("bitrate") or 0 for t in tracks) / 1000),
+            "loss_pct": round(max((t.get("loss") or 0) for t in tracks) * 100, 1),
+            "rtt_ms": round(sum(rtts) / len(rtts)) if rtts else None,
+            "tracks": len(tracks)}
+
+
 def create_token(group: str, username: str, hours: int = 24) -> str:
     """Токен входу для сервера-плеєра: права «показ звуку» без пароля."""
     exp = (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")

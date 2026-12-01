@@ -4,7 +4,7 @@ import { SonogramView, formatTime, parseTime } from './sonogram-view.js';
 
 const $ = (id) => document.getElementById(id);
 const S = {
-  info: {}, channels: {}, library: [], lib: new Map(), schedules: [], rooms: [],
+  info: {}, channels: {}, library: [], lib: new Map(), schedules: [], rooms: [], roomsError: '', roomsAdmin: false, pendingRoom: '',
   cur: localStorage.getItem('gp.room') || '', recvAt: 0, online: false,
 };
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
@@ -77,17 +77,32 @@ function renderChannels(libOnly = false) {
   const rooms = Object.keys(S.channels);
   if (!libOnly) {
     const sel = $('ch-select');
-    const sig = rooms.join('|');
+    const free = (S.rooms || []).filter((r) => !S.channels[r]);
+    const sig = rooms.join('|') + '>>' + free.join('|');
     if (sel.dataset.sig !== sig) {
-      sel.replaceChildren(...rooms.map((r) => el('option', { value: r, text: r })));
+      const kids = [];
+      if (!rooms.length) kids.push(el('option', { value: '', text: '— виберіть кімнату —' }));
+      if (rooms.length) {
+        const g = el('optgroup', { label: 'Канали плеєра' });
+        rooms.forEach((r) => g.appendChild(el('option', { value: r, text: r })));
+        kids.push(g);
+      }
+      if (free.length) {
+        const g = el('optgroup', { label: 'Кімнати Galène (додати)' });
+        free.forEach((r) => g.appendChild(el('option', { value: '+' + r, text: r })));
+        kids.push(g);
+      }
+      sel.replaceChildren(...kids);
       sel.dataset.sig = sig;
     }
-    if (!S.channels[S.cur]) S.cur = rooms[0] || '';
+    if (!S.channels[S.cur] && S.cur !== S.pendingRoom) S.cur = rooms[0] || '';
+    if (S.channels[S.pendingRoom]) S.pendingRoom = '';
     sel.value = S.cur;
   }
   const ch = cur();
   $('ch-empty').hidden = rooms.length > 0;
-  $('ch-select').hidden = rooms.length === 0;
+  // список видно й тоді, коли каналів ще немає: з нього створюється перший канал
+  $('ch-select').hidden = rooms.length === 0 && !(S.rooms || []).some((r) => !S.channels[r]);
   $('ch-info').hidden = !ch; $('ch-settings').hidden = !ch;
   $('now-card').hidden = !ch; $('pl-card').hidden = !ch;
   if (!ch) { renderPlaylist(null); return; }
@@ -248,12 +263,37 @@ const addToPlaylist = guard(async (fid, { play = false } = {}) => {
 });
 
 // ---------------------------------------------------------------- кімнати
-$('ch-select').addEventListener('change', () => { S.cur = $('ch-select').value; localStorage.setItem('gp.room', S.cur); sonoKey = ''; renderChannels(); });
+async function loadRooms() {
+  try {
+    const d = await api('GET', 'api/rooms');
+    S.rooms = d.rooms || []; S.roomsError = d.error || ''; S.roomsAdmin = !!d.admin;
+  } catch (e) { S.rooms = []; S.roomsError = e.message; S.roomsAdmin = false; }
+  const note = $('rooms-note');
+  if (S.roomsError) note.textContent = `Список кімнат Galène недоступний: ${S.roomsError}`;
+  else if (!S.roomsAdmin) note.textContent = 'Список кімнат недоступний: немає адмін-доступу Galène (GALENE_ADMIN_PASSWORD у /etc/galene-player.env). Кімнату можна додати вручну кнопкою «＋ Кімната».';
+  else note.textContent = '';
+  note.hidden = !note.textContent;
+  renderChannels();
+}
+// у списку — і канали, і решта кімнат Galène: вибір кімнати без каналу одразу створює канал
+$('ch-select').addEventListener('change', guard(async () => {
+  const v = $('ch-select').value;
+  if (v.startsWith('+')) {
+    const room = v.slice(1);
+    $('ch-select').value = S.cur;
+    S.pendingRoom = room;
+    try { await api('POST', 'api/channels', { room }); } catch (err) { S.pendingRoom = ''; throw err; }
+    S.cur = room; localStorage.setItem('gp.room', room); sonoKey = ''; renderChannels(); loadQuality();
+    return;
+  }
+  S.cur = v; localStorage.setItem('gp.room', S.cur); sonoKey = ''; renderChannels();
+}));
+$('ch-refresh').addEventListener('click', guard(loadRooms));
 $('ch-add').addEventListener('click', guard(async () => {
   $('room-msg').textContent = ''; $('room-name').value = '';
   $('room-list').replaceChildren();
   $('dlg-room').showModal();
-  try { S.rooms = await api('GET', 'api/rooms'); } catch (e) { S.rooms = []; }
+  await loadRooms();
   $('room-list').replaceChildren(...S.rooms.map((r) => el('option', { value: r })));
   $('room-note').textContent = S.rooms.length ? `Кімнати на сервері Galène: ${S.rooms.join(', ')}` : 'Список кімнат недоступний (немає адмін-доступу Galène): введіть назву кімнати.';
 }));
@@ -462,7 +502,48 @@ $('sch-form').addEventListener('submit', async (e) => {
   } catch (err) { $('s-msg').textContent = err.message; }
 });
 
+// ---------------------------------------------------------------- журнал
+$('log-clear').addEventListener('click', () => $('log').replaceChildren());
+$('log-copy').addEventListener('click', () => {
+  const txt = [...$('log').children].map((r) => r.textContent).join('\n');
+  navigator.clipboard && navigator.clipboard.writeText(txt).then(() => toast('Журнал скопійовано'));
+});
+
+// ---------------------------------------------------------------- якість зв'язку
+function qCell(d, withRtt) {
+  if (!d) return el('td', { class: 'good', text: '—' });
+  const slow = withRtt && d.rtt_ms != null && d.rtt_ms >= 400;
+  const cls = d.loss_pct >= 5 || slow ? 'poor' : d.loss_pct >= 1 || (withRtt && d.rtt_ms >= 200) ? 'fair' : 'good';
+  const parts = [];
+  if (withRtt && d.rtt_ms != null) parts.push(`RTT ${d.rtt_ms} мс`);
+  parts.push(`втрати ${d.loss_pct} %`);
+  parts.push(`${d.kbps} кбіт/с`);
+  return el('td', { class: cls }, el('span', { class: 'dot ' + cls }), parts.join(' · '));
+}
+async function loadQuality() {
+  const ch = cur();
+  const card = $('q-card');
+  if (!ch) { card.hidden = true; return; }
+  let d;
+  try { d = await api('GET', `api/quality/${encodeURIComponent(ch.room)}`); } catch (e) { return; }
+  const list = d.participants || [];
+  card.hidden = !list.length && !d.error;
+  $('q-note').textContent = d.error || '';
+  $('q-count').textContent = list.length ? `(${list.length})` : '';
+  if (!list.length) {
+    $('q-body').replaceChildren(el('tr', {}, el('td', { colspan: 3, class: 'ok', text: 'У кімнаті поки нікого' })));
+    return;
+  }
+  $('q-body').replaceChildren(...list.map((p) => el('tr', {},
+    el('td', { class: 'nm' }, p.name || p.id.slice(0, 8), p.self ? el('span', { class: 'me', text: ' — це плеєр' }) : ''),
+    qCell(p.down, true), qCell(p.up, false))));
+}
+setInterval(() => { if (!document.hidden && $('q-auto').checked) loadQuality(); }, 5000);
+
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) d.close(); });
 renderInfo();
 connect();
-window.__gp = { S, cmd, api, sono };      // для тестів і налагодження
+loadRooms();
+setInterval(loadRooms, 60000);
+setTimeout(loadQuality, 1500);
+window.__gp = { S, cmd, api, sono, loadQuality, loadRooms };      // для тестів і налагодження
