@@ -12,6 +12,11 @@
 <header class="top">
   <h1>Galène · сервер-плеєр</h1>
   <span id="svc-badge" class="badge">підключаюся…</span>
+  <nav class="xlinks" aria-label="Сервіси Galène">
+    <a id="lnk-rec" href="/recordings/">Записи</a>
+    <a id="lnk-admin" href="/recordings/admin">Адмінпанель</a>
+    <a href="./" aria-current="page">Плеєр</a>
+  </nav>
   <span class="grow"></span>
   <span id="disk" class="muted small"></span>
 </header>
@@ -125,7 +130,8 @@
   <!-- БІБЛІОТЕКА -->
   <section class="card" id="lib-card">
     <div class="list-head">
-      <h2>Бібліотека на сервері <span id="lib-count" class="muted small"></span></h2>
+      <h2>Бібліотека кімнати <span id="lib-count" class="muted small"></span>
+        <span class="muted small" style="font-weight:400">· <span id="lib-room"></span> <span id="lib-other"></span></span></h2>
       <div class="list-actions">
         <label class="btn-file"><input id="file-input" type="file" accept="audio/*,video/*,.ogg,.opus,.mp3,.m4a,.wav,.flac,.webm" multiple hidden>＋ Завантажити файли</label>
         <button id="add-rec" type="button" title="Готові записи дзвінків із recordings-web" hidden>＋ Записи дзвінків</button>
@@ -133,7 +139,7 @@
       </div>
     </div>
     <div id="drop" class="drop"><ul id="uploads" class="uploads"></ul><ul id="library" class="lib"></ul>
-      <p id="lib-empty" class="muted small" style="text-align:center">Перетягніть сюди аудіофайли або натисніть «Завантажити файли». Файли зберігаються на сервері, для кожного одразу будується сонограма.</p>
+      <p id="lib-empty" class="muted small" style="text-align:center">Перетягніть сюди аудіофайли або натисніть «Завантажити файли». Файли зберігаються на сервері для вибраної кімнати, для кожного одразу будується сонограма. Кнопка «⇄» робить файл спільним для всіх кімнат.</p>
     </div>
   </section>
 

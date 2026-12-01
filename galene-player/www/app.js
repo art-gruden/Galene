@@ -70,9 +70,13 @@ function renderInfo() {
   $('sch-tz').textContent = `Час завдань — ${S.info.tz || 'за сервером'}. Сервіс має працювати в цей час: пропущені запуски (простій довше 2 хвилин) не виконуються заднім числом.`;
   document.querySelectorAll('.tzname').forEach((e) => { e.textContent = S.info.tz || ''; });
   $('add-rec').hidden = !S.info.recordings;
+  const rp = S.info.recordings_path || '/recordings/';
+  $('lnk-rec').href = rp;
+  $('lnk-admin').href = rp.replace(/\/?$/, '/') + 'admin';
 }
 
 // ---------------------------------------------------------------- канали
+let shownRoom = null;   // кімната, під яку вже перемальовано бібліотеку
 function renderChannels(libOnly = false) {
   const rooms = Object.keys(S.channels);
   if (!libOnly) {
@@ -99,6 +103,7 @@ function renderChannels(libOnly = false) {
     if (S.channels[S.pendingRoom]) S.pendingRoom = '';
     sel.value = S.cur;
   }
+  if (!libOnly && shownRoom !== S.cur) { shownRoom = S.cur; renderLibrary(); }
   const ch = cur();
   $('ch-empty').hidden = rooms.length > 0;
   // список видно й тоді, коли каналів ще немає: з нього створюється перший канал
@@ -329,14 +334,24 @@ function preview(fid) {
   previewAudio.play().catch(() => {});
   renderLibrary();
 }
+function libOf(room) {
+  // кімнаті належать її файли та спільні (завантажені без вибраної кімнати)
+  if (!room) return S.library;
+  return S.library.filter((m) => !m.room || m.room === room);
+}
 function renderLibrary() {
   const ul = $('library');
-  $('lib-count').textContent = S.library.length ? `(${S.library.length})` : '';
-  $('lib-empty').hidden = S.library.length > 0 || $('uploads').childElementCount > 0;
-  ul.replaceChildren(...S.library.map((m) => {
+  const list = libOf(S.cur);
+  const hidden = S.library.length - list.length;
+  $('lib-count').textContent = list.length ? `(${list.length})` : '';
+  $('lib-room').textContent = S.cur ? `кімната ${S.cur}` : 'усі кімнати';
+  $('lib-other').textContent = hidden ? `· в інших кімнатах: ${hidden}` : '';
+  $('lib-empty').hidden = list.length > 0 || $('uploads').childElementCount > 0;
+  ul.replaceChildren(...list.map((m) => {
     const specTxt = { ready: 'сонограма готова', building: 'сонограма будується…', pending: 'сонограма в черзі', failed: 'сонограму побудувати не вдалося' }[m.spec] || '';
     return el('li', {},
-      el('span', { class: 'name', title: m.name }, el('span', { class: `spec-dot ${m.spec}`, title: specTxt }), m.name),
+      el('span', { class: 'name', title: m.name }, el('span', { class: `spec-dot ${m.spec}`, title: specTxt }), m.name,
+        m.room ? '' : el('span', { class: 'shared', title: 'Видно в усіх кімнатах', text: 'спільний' })),
       el('span', { class: 'meta', text: `${fmtDur(m.duration)} · ${fmtBytes(m.size)}` }),
       el('span', { class: 'btns' },
         btn('▶', 'Грати зараз у вибраній кімнаті', () => addToPlaylist(m.id, { play: true })),
@@ -344,6 +359,12 @@ function renderLibrary() {
         btn(previewId === m.id ? '■' : '🎧', 'Прослухати в себе (не в кімнату)', () => preview(m.id)),
         btn('⏰', 'Запланувати', () => openSchedule(null, m.id)),
         btn('✎', 'Перейменувати', guard(async () => { const n = prompt('Нова назва', m.name); if (n && n.trim()) await api('PATCH', `api/library/${m.id}`, { name: n.trim() }); })),
+        btn('⇄', m.room ? 'Зробити спільним для всіх кімнат' : `Закріпити за кімнатою ${S.cur || '—'}`, guard(async () => {
+          if (!m.room && !S.cur) { toast('Спочатку виберіть кімнату', true); return; }
+          const room = m.room ? '' : S.cur;
+          await api('POST', `api/library/${m.id}/room`, { room });
+          toast(room ? `«${m.name}» — тільки для кімнати ${room}` : `«${m.name}» тепер спільний`);
+        })),
         btn('🗑', 'Видалити з сервера', guard(async () => { if (confirm(`Видалити «${m.name}» з сервера?`)) { await api('DELETE', `api/library/${m.id}`); images.delete(m.id); } }))));
   }));
 }
@@ -368,7 +389,7 @@ function pumpUploads() {
   const { f, li, bar, state } = job;
   const xhr = new XMLHttpRequest();
   li.cancel = () => xhr.abort();
-  xhr.open('POST', `api/library?name=${encodeURIComponent(f.name)}`);
+  xhr.open('POST', `api/library?name=${encodeURIComponent(f.name)}&room=${encodeURIComponent(S.cur || '')}`);
   xhr.setRequestHeader('X-Requested-With', 'player-ui');
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) { bar.value = (e.loaded / e.total) * 100; state.textContent = `${Math.round((e.loaded / e.total) * 100)} %`; } };
   xhr.upload.onload = () => { state.textContent = 'сервер перевіряє файл…'; };
@@ -395,7 +416,7 @@ $('drop').addEventListener('drop', (e) => { $('drop').classList.remove('over'); 
 $('add-url').addEventListener('click', () => { $('url-msg').textContent = ''; $('url-val').value = ''; $('dlg-url').showModal(); });
 $('url-form').addEventListener('submit', async (e) => {
   e.preventDefault(); $('url-msg').textContent = 'завантажую…'; $('url-msg').className = 'msg';
-  try { await api('POST', 'api/library/import', { url: $('url-val').value.trim() }); $('dlg-url').close(); toast('Файл додано до бібліотеки'); } catch (err) { $('url-msg').textContent = err.message; $('url-msg').className = 'msg err'; }
+  try { await api('POST', 'api/library/import', { url: $('url-val').value.trim(), room: S.cur || '' }); $('dlg-url').close(); toast('Файл додано до бібліотеки'); } catch (err) { $('url-msg').textContent = err.message; $('url-msg').className = 'msg err'; }
 });
 $('add-rec').addEventListener('click', guard(async () => {
   $('rec-list').replaceChildren(el('span', { class: 'muted', text: 'завантажую…' })); $('dlg-rec').showModal();
@@ -403,7 +424,7 @@ $('add-rec').addEventListener('click', guard(async () => {
   if (!d.sessions.length) { $('rec-list').replaceChildren(el('span', { class: 'muted', text: 'Готових записів поки немає.' })); return; }
   const imp = guard(async (t, s, b) => {
     b.disabled = true; b.textContent = '…';
-    try { await api('POST', 'api/library/import', { recording: t.url, name: `${s.title} · ${t.mixed ? 'Загальний запис' : t.name}.ogg` }); b.textContent = '✓'; } catch (e) { b.disabled = false; b.textContent = '＋'; throw e; }
+    try { await api('POST', 'api/library/import', { recording: t.url, name: `${s.title} · ${t.mixed ? 'Загальний запис' : t.name}.ogg`, room: S.cur || '' }); b.textContent = '✓'; } catch (e) { b.disabled = false; b.textContent = '＋'; throw e; }
   });
   $('rec-list').replaceChildren(...d.sessions.map((s) => {
     const ul = el('ul', {});

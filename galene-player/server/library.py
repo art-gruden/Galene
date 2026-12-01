@@ -115,7 +115,7 @@ class Library:
         tmp.write_text(json.dumps(m, ensure_ascii=False), "utf-8")
         tmp.replace(d / "meta.json")
 
-    def add(self, tmp: Path, name: str, source: str = "upload") -> dict:
+    def add(self, tmp: Path, name: str, source: str = "upload", room: str = "") -> dict:
         """Приймає вже збережений тимчасовий файл: перевіряє, що в ньому є звук, і кладе в бібліотеку."""
         name = re.sub(r"[\x00-\x1f/\\]", "_", name or "").strip()[:200] or "без назви"
         info = probe(tmp)                           # LibraryError, если это не звук
@@ -131,11 +131,22 @@ class Library:
             shutil.rmtree(d, ignore_errors=True)
             raise LibraryError(f"Не вдалося зберегти файл: {e}", 500) from None
         m = {"id": fid, "name": name, "stored": stored, "size": (d / stored).stat().st_size, "uploaded": time.time(),
-             "source": source, "spec": "pending", **info}
+             "source": source, "room": room or "", "spec": "pending", **info}
         with self._lock:
             self._items[fid] = m
             self._save(m)
         self._jobs.put(fid)
+        self.on_change()
+        return dict(m)
+
+    def move(self, fid: str, room: str) -> dict:
+        """Переносить файл в іншу кімнату; порожня назва кімнати — спільний для всіх."""
+        with self._lock:
+            m = self._items.get(fid)
+            if not m:
+                raise LibraryError("Файла немає в бібліотеці", 404)
+            m["room"] = room or ""
+            self._save(m)
         self.on_change()
         return dict(m)
 

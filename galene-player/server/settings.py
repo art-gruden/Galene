@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 
@@ -45,6 +46,10 @@ PLAYER_ICE = env("PLAYER_ICE", "")
 RECORDINGS_URL = env("RECORDINGS_URL", "").rstrip("/")
 RECORDINGS_USER = env("RECORDINGS_USER", "")
 RECORDINGS_PASSWORD = env("RECORDINGS_PASSWORD", "")
+# шлях (або повний URL) сторінки записів для посилань у шапці плеєра
+RECORDINGS_PATH = env("RECORDINGS_PATH", "/recordings/").strip()
+if not re.fullmatch(r"(/[^\s\"'<>\\]*|https?://[^\s\"'<>\\]+)", RECORDINGS_PATH):
+    RECORDINGS_PATH = "/recordings/"
 
 DISPLAY_TZ = env("DISPLAY_TZ", "Europe/Berlin")
 FFMPEG = env("FFMPEG", "ffmpeg")

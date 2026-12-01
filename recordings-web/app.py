@@ -692,6 +692,10 @@ small, .mute {{ color:var(--mut); }}
 .rec {{ background:#fde7e7; color:#a11; }} .proc {{ background:#fff3d6; color:#8a5a00; }} .err {{ background:#f4d0d0; color:#800; }}
 header {{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; }}
 .navlink {{ font-size:14px; }}
+.xlinks {{ display:flex; gap:6px; flex-wrap:wrap; }}
+.xlinks a {{ font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); background:var(--card2, transparent); white-space:nowrap; }}
+.xlinks a:hover {{ text-decoration:none; background:var(--line); }}
+.xlinks a.here {{ font-weight:600; color:var(--fg); }}
 h2 {{ font-size:15px; margin:18px 0 8px; }}
 .roomlist {{ display:flex; flex-direction:column; gap:8px; margin-bottom:6px; }}
 .room {{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:8px 12px; border:1px solid var(--line); border-radius:8px; }}
@@ -721,7 +725,8 @@ button.delbtn {{ margin-top:6px; padding:2px 10px; font-size:12px; color:#c62828
 th button.delbtn {{ margin:4px 0 0; text-transform:none; letter-spacing:0; display:block; }}
 @media (max-width:720px) {{ th:nth-child(2), td:nth-child(2) {{ display:none; }} }}
 </style></head><body><main>
-<header><h1>Записи дзвінків</h1><a class="navlink" href="admin">Адмінпанель →</a></header>
+<header><h1>Записи дзвінків</h1>
+<nav class="xlinks" aria-label="Сервіси Galène"><a class="here" href="./">Записи</a><a href="admin">Адмінпанель</a><a href="{e(PLAYER_PATH, quote=True)}">Плеєр</a></nav></header>
 <p class="sub">Формат OGG (звук). Сторінка оновлюється раз на хвилину · остання перевірка: {e(scanned)}</p>
 <section id="rooms" aria-label="Запис у кімнатах"><h2>Кімнати</h2><div id="roomlist" class="roomlist"><small>Завантаження…</small></div>
 <p id="roommsg" class="roommsg" role="status"></p></section>

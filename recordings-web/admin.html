@@ -36,9 +36,15 @@ td.act { text-align:right; white-space:nowrap; }
 .warn-line { color:var(--bad); margin:6px 0; }
 .badge { font-size:12px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); color:var(--mut); }
 details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
+header { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.xlinks { display:flex; gap:6px; flex-wrap:wrap; }
+.xlinks a { font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); text-decoration:none; white-space:nowrap; }
+.xlinks a:hover { background:var(--line); }
+.xlinks a.here { font-weight:600; color:var(--fg); }
 </style></head>
 <body><main>
-<header><h1>Адмінпанель: кімнати й користувачі</h1><a href="./">← До записів</a></header>
+<header><h1>Адмінпанель: кімнати й користувачі</h1>
+<nav class="xlinks" aria-label="Сервіси Galène"><a href="./">Записи</a><a class="here" href="admin">Адмінпанель</a><a href="__PLAYER_PATH__">Плеєр</a></nav></header>
 <p class="mut">Кімнати й користувачів створює Galène через свій адмін-API. Службовий користувач <code>_recorder</code> (потрібен для кнопок «Старт/Стоп запису») тут прихований.</p>
 
 <section class="card">

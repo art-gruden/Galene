@@ -133,7 +133,8 @@ class Hub:
     def info(self) -> dict:
         return {"version": settings.VERSION, "tz": settings.DISPLAY_TZ, "galene_admin": galene_ws.admin_configured(),
                 "recordings": bool(settings.RECORDINGS_URL), "max_upload_mb": settings.MAX_UPLOAD_MB,
-                "public_url": settings.PUBLIC_URL, "time": time.time(), "library_bytes": self.library.disk_usage()}
+                "public_url": settings.PUBLIC_URL, "time": time.time(), "library_bytes": self.library.disk_usage(),
+                "recordings_path": settings.RECORDINGS_PATH}
 
     # ------------------------------------------------------------ каналы
     def get_channel(self, room: str, create: bool = False) -> Channel:
@@ -452,12 +453,24 @@ def build_app():
 
     # --- библиотека
     @app.get("/api/library", dependencies=[Depends(auth)])
-    async def api_library():
-        return hub.library.list()
+    async def api_library(room: str = ""):
+        """Без room — уся бібліотека; з room — файли цієї кімнати та спільні (без кімнати)."""
+        items = hub.library.list()
+        if room:
+            items = [m for m in items if m.get("room", "") in ("", room)]
+        return items
+
+    def _room_arg(room: str) -> str:
+        """Перевіряє назву кімнати для файла бібліотеки; порожня — спільний файл."""
+        room = (room or "").strip()[:200]
+        if room and (not ROOM_RE.match(room) or ".." in room):
+            raise LibraryError("Некоректна назва кімнати")
+        return room
 
     @app.post("/api/library", dependencies=deps)
     @guard
-    async def api_upload(request: Request, name: str = ""):
+    async def api_upload(request: Request, name: str = "", room: str = ""):
+        room = _room_arg(room)
         tmpdir = settings.DATA_DIR / "tmp"
         tmpdir.mkdir(parents=True, exist_ok=True)
         tmp = tmpdir / (secrets.token_hex(8) + ".part")
@@ -471,7 +484,7 @@ def build_app():
                     f.write(chunk)
             if size == 0:
                 raise LibraryError("Порожній файл (0 байт)")
-            m = await run_in_threadpool(hub.library.add, tmp, name or "без назви", "upload")
+            m = await run_in_threadpool(hub.library.add, tmp, name or "без назви", "upload", room)
         finally:
             tmp.unlink(missing_ok=True)
         hub.log("info", f"завантажено «{m['name']}» ({m['size'] / 1048576:.1f} МБ, {m['duration']:.0f} с)")
@@ -481,6 +494,7 @@ def build_app():
         url: str | None = None
         recording: str | None = None
         name: str | None = None
+        room: str = ""
 
     @app.post("/api/library/import", dependencies=deps)
     @guard
@@ -505,7 +519,7 @@ def build_app():
                 raise LibraryError("Потрібне посилання або запис")
             await run_in_threadpool(_download, url, tmp, auth_pair, limit)
             fallback = urllib.parse.unquote(url.rsplit("/", 1)[-1].split("?")[0]) or "запис.ogg"
-            m = await run_in_threadpool(hub.library.add, tmp, b.name or fallback, "import")
+            m = await run_in_threadpool(hub.library.add, tmp, b.name or fallback, "import", _room_arg(b.room))
         finally:
             tmp.unlink(missing_ok=True)
         hub.log("info", f"імпортовано «{m['name']}»")
@@ -520,6 +534,9 @@ def build_app():
         except (urllib.error.URLError, OSError, ValueError) as e:
             raise HTTPException(502, f"Сервіс записів недоступний: {e}") from None
 
+    class MoveIn(BaseModel):
+        room: str = ""
+
     class RenameIn(BaseModel):
         name: str
 
@@ -527,6 +544,12 @@ def build_app():
     @guard
     async def api_rename(fid: str, b: RenameIn):
         return hub.library.rename(fid, b.name)
+
+    @app.post("/api/library/{fid}/room", dependencies=deps)
+    @guard
+    async def api_move_file(fid: str, b: MoveIn):
+        """Переносить файл в іншу кімнату (порожньо — зробити спільним)."""
+        return hub.library.move(fid, _room_arg(b.room))
 
     @app.delete("/api/library/{fid}", dependencies=deps)
     @guard

@@ -19,6 +19,7 @@
 #                      адмін Galène: з ним сервер сам створює токен входу в будь-яку кімнату й показує список кімнат
 #                      (за замовчуванням береться з /etc/galene-recordings.env або galenectl.json)
 #   RECORDINGS_URL     recordings-web для імпорту записів дзвінків (за замовчуванням http://127.0.0.1:<порт recordings-web>)
+#   RECORDINGS_PATH    шлях сторінки записів для посилань у шапці плеєра (/recordings/)
 #   PORT               порт сервісу на 127.0.0.1 (8100)
 #   MAX_UPLOAD_MB      ліміт одного файла, МБ (4096)
 #   DISPLAY_TZ         пояс розкладу (Europe/Berlin)
@@ -105,6 +106,7 @@ fi
 # recordings-web: куди ходити за готовими записами
 REC_PORT="$(env_get "$REC_ENV" PORT)"
 RECORDINGS_URL="$(pick RECORDINGS_URL '')"
+RECORDINGS_PATH="$(pick RECORDINGS_PATH '/recordings/')"
 if [ -z "$RECORDINGS_URL" ] && [ -f "$REC_ENV" ]; then RECORDINGS_URL="http://127.0.0.1:${REC_PORT:-8090}"; fi
 RECORDINGS_USER="$(pick RECORDINGS_USER '' AUTH_USER)"
 RECORDINGS_PASSWORD="$(pick RECORDINGS_PASSWORD '' AUTH_PASSWORD)"
@@ -167,6 +169,7 @@ PUBLIC_URL=${DOMAIN:+https://$DOMAIN}
 RECORDINGS_URL=$RECORDINGS_URL
 RECORDINGS_USER=$RECORDINGS_USER
 RECORDINGS_PASSWORD=$RECORDINGS_PASSWORD
+RECORDINGS_PATH=$RECORDINGS_PATH
 DISPLAY_TZ=$DISPLAY_TZ
 MAX_UPLOAD_MB=$MAX_UPLOAD_MB
 RESUME_SEC=$RESUME_SEC
