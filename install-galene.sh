@@ -25,6 +25,7 @@ PUBLIC_IP="${PUBLIC_IP-81.27.102.147}"
 ACME_EMAIL="${ACME_EMAIL:-}"
 GALENE_REF="${GALENE_REF:-origin/master}"   # auto — найновіший стабільний тег galene-X.Y (англійський інтерфейс)
 UDP_RANGE="${UDP_RANGE:-30000-60000}"
+KEEP_DAYS="${RECORDINGS_KEEP_DAYS:-14}"   # прибирати оригінали записів, старші за стільки днів (0 — не прибирати)
 DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"   # на випадок повного URL
 
 # Форк з українським інтерфейсом (переклад лежить у гілці master, а не в тегах).
@@ -180,6 +181,38 @@ EOF
 systemctl daemon-reload
 systemctl enable galene >/dev/null
 systemctl restart galene
+
+# --- 5b. Прибирання старих оригіналів записів -------------------------------
+CLEAN_BIN=/usr/local/sbin/galene-recordings-cleanup
+CLEAN_CRON=/etc/cron.d/galene-recordings-cleanup
+case "$KEEP_DAYS" in ''|*[!0-9]*) die "RECORDINGS_KEEP_DAYS має бути цілим числом днів (0 — вимкнути)";; esac
+if [ "$KEEP_DAYS" -eq 0 ]; then
+  rm -f "$CLEAN_CRON" "$CLEAN_BIN"
+  log "Автоприбирання записів вимкнено (RECORDINGS_KEEP_DAYS=0)"
+else
+  log "Щоденне прибирання оригіналів записів, старших за $KEEP_DAYS днів"
+  cat > "$CLEAN_BIN" <<CLEAN
+#!/bin/sh
+# galene-managed: створено install-galene.sh
+# Видаляє оригінали (.webm/.mkv), які recordings-web уже обробив і переніс у <група>/converted/.
+# Самі дзвінки (OGG, мікс, сонограми) лежать окремо в /var/lib/galene-recordings і не чіпаються.
+# Необроблені записи в <група>/ не видаляються: їх ще треба конвертувати.
+set -eu
+DIR="\${1:-$GALENE_HOME/recordings}"
+DAYS="\${2:-$KEEP_DAYS}"
+[ -d "\$DIR" ] || exit 0
+n=\$(find "\$DIR" -type f \\( -name '*.webm' -o -name '*.mkv' \\) -path '*/converted/*' -mtime "+\$DAYS" -print -delete 2>/dev/null | wc -l)
+[ "\$n" -gt 0 ] && logger -t galene-cleanup "видалено оригіналів: \$n (старші за \$DAYS днів)" || true
+exit 0
+CLEAN
+  chmod 0755 "$CLEAN_BIN"
+  printf '%s\n' \
+    '# galene-managed: створено install-galene.sh' \
+    'SHELL=/bin/sh' \
+    'PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin' \
+    "17 4 * * * root $CLEAN_BIN" > "$CLEAN_CRON"
+  chmod 0644 "$CLEAN_CRON"
+fi
 
 # --- 6. Файрвол (до nginx/certbot: порт 80 має бути відкритий для видачі сертифіката) ---
 if [ -n "$DOMAIN" ]; then WEB_PORTS=("80/tcp" "443/tcp"); else WEB_PORTS=("${HTTP_PORT}/tcp"); fi
@@ -349,6 +382,9 @@ cat <<EOF
 
 Запис пишеться на диск сервера: ${GALENE_HOME}/recordings (за документацією Galène, для запису
 на диск підходить лише аудіокодек Opus).
+Старі оригінали (<група>/converted/) прибираються щодня о 4:17 через ${KEEP_DAYS} днів:
+  $CLEAN_CRON (вимкнути: RECORDINGS_KEEP_DAYS=0 ./install-galene.sh)
+
 Логи:       journalctl -u galene -f
 Оновлення:  повторно запустіть цей скрипт (data/ і groups/ не змінюються)
 EOF

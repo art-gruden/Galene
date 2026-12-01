@@ -8,6 +8,11 @@
 | `livekit-k8s/` | альтернатива: LiveKit у Kubernetes (опис) |
 | `package.sh` | збирає `dist/*.zip` для `deploy-galene-player.sh` |
 
+Оригінали записів (`.webm`), які recordings-web уже обробив і переніс у `<група>/converted/`, щодня о 4:17 прибирає
+`/etc/cron.d/galene-recordings-cleanup` (його ставить `install-galene.sh`): старші за 14 днів. Змінити або вимкнути:
+`RECORDINGS_KEEP_DAYS=30 sudo ./install-galene.sh`, `RECORDINGS_KEEP_DAYS=0 sudo ./install-galene.sh`.
+Готові дзвінки в `/var/lib/galene-recordings` і необроблені записи не чіпаються.
+
 Порядок на сервері: `install-galene.sh` → `recordings-web/install-recordings-web.sh` → `galene-player/install-galene-player.sh`.
 Скрипти після копіювання з macOS можуть втратити біт виконання: `chmod +x *.sh */*.sh`.
 
