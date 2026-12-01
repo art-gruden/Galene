@@ -23,11 +23,13 @@ set -euo pipefail
 DOMAIN="${DOMAIN-artgruden.duckdns.org}"
 PUBLIC_IP="${PUBLIC_IP-81.27.102.147}"
 ACME_EMAIL="${ACME_EMAIL:-}"
-GALENE_REF="${GALENE_REF:-}"
+GALENE_REF="${GALENE_REF:-origin/master}"   # auto — найновіший стабільний тег galene-X.Y (англійський інтерфейс)
 UDP_RANGE="${UDP_RANGE:-30000-60000}"
 DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"   # на випадок повного URL
 
-REPO_URL="https://github.com/jech/galene"
+# Форк з українським інтерфейсом (переклад лежить у гілці master, а не в тегах).
+# Щоб зібрати оригінальну англійську Galène: GALENE_REPO=https://github.com/jech/galene GALENE_REF=auto ./install-galene.sh
+REPO_URL="${GALENE_REPO:-https://github.com/art-gruden/galene_ukr}"
 GALENE_USER="galene"
 GALENE_HOME="/home/galene"
 SRC_DIR="/opt/galene-src"
@@ -74,6 +76,10 @@ done
 
 # --- 3. Код і збірка --------------------------------------------------------
 if [ -d "$SRC_DIR/.git" ]; then
+  if [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null)" != "$REPO_URL" ]; then
+    log "Джерела перемикаю на $REPO_URL"
+    git -C "$SRC_DIR" remote set-url origin "$REPO_URL"
+  fi
   log "Оновлюю джерела в $SRC_DIR"
   git -C "$SRC_DIR" fetch --tags --force --quiet origin
 else
@@ -82,7 +88,7 @@ else
 fi
 
 cd "$SRC_DIR"
-if [ -z "$GALENE_REF" ]; then
+if [ "$GALENE_REF" = auto ]; then
   # найновіший стабільний тег виду galene-X.Y...; якщо таких немає — гілка за замовчуванням
   GALENE_REF="$(git tag --list 'galene-[0-9]*' --sort=-v:refname | grep -Eiv -- '(rc|pre|beta|alpha)' | head -n1 || true)"
   if [ -z "$GALENE_REF" ]; then

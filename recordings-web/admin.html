@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8">
+<html lang="uk"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Админ-панель Galène</title>
+<title>Адмінпанель Galène</title>
 <style>
 :root { color-scheme: light dark; --bg:#fff; --fg:#1b1f24; --mut:#667; --line:#dde1e6; --card:#f7f8fa; --acc:#1a6fd6; --bad:#c62828; --ok:#1b7f3b; }
 @media (prefers-color-scheme: dark) { :root { --bg:#14171b; --fg:#e6e8eb; --mut:#98a; --line:#2b3138; --card:#1b1f24; --acc:#6aa8ff; --bad:#ff7b7b; --ok:#5fd18a; } }
@@ -16,8 +16,10 @@ small, .mut { color:var(--mut); }
 .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
 label { display:flex; flex-direction:column; gap:3px; font-size:13px; color:var(--mut); }
 label.chk { flex-direction:row; align-items:center; gap:6px; color:var(--fg); }
+label.wide { flex:1 1 100%; }
 input[type=text], input[type=password], input[type=number], select, textarea { font:inherit; padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); min-width:0; }
 input[type=number] { width:90px; }
+textarea { width:100%; min-height:62px; resize:vertical; }
 button { font:inherit; padding:6px 14px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
 button:hover:not(:disabled) { border-color:var(--acc); } button:disabled { opacity:.5; cursor:default; }
 button.pri { background:var(--acc); border-color:var(--acc); color:#fff; } button.del { color:var(--bad); }
@@ -30,33 +32,39 @@ td.act { text-align:right; white-space:nowrap; }
 #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); max-width:90vw; padding:10px 16px; border-radius:8px; background:var(--fg); color:var(--bg); display:none; z-index:5; }
 #toast.err { background:var(--bad); color:#fff; }
 .secret { border:1px dashed var(--ok); background:var(--bg); padding:10px 12px; border-radius:8px; margin:10px 0; }
+.secret table { margin:8px 0; } .secret td { padding:4px 8px; }
 .badge { font-size:12px; padding:1px 8px; border-radius:10px; border:1px solid var(--line); color:var(--mut); }
 details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 </style></head>
 <body><main>
-<header><h1>Админ-панель: комнаты и пользователи</h1><a href="./">← К записям</a></header>
-<p class="mut">Комнаты и пользователи создаются в Galène через её админ-API. Служебный пользователь <code>_recorder</code> (нужен для кнопок «Старт/Стоп записи») здесь скрыт.</p>
+<header><h1>Адмінпанель: кімнати й користувачі</h1><a href="./">← До записів</a></header>
+<p class="mut">Кімнати й користувачів створює Galène через свій адмін-API. Службовий користувач <code>_recorder</code> (потрібен для кнопок «Старт/Стоп запису») тут прихований.</p>
 
 <section class="card">
-  <h2>Новая комната</h2>
+  <h2>Нова кімната</h2>
   <form id="newroom" class="row">
-    <label>Название (латиница, цифры, - _)<input type="text" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" placeholder="team-sync"></label>
-    <label>Отображаемое имя<input type="text" name="displayName" maxlength="100"></label>
-    <label>Макс. участников (0 — без лимита)<input type="number" name="maxClients" min="0" max="1000" value="0"></label>
-    <label class="chk"><input type="checkbox" name="allowRecording" checked> разрешить запись</label>
-    <label class="chk"><input type="checkbox" name="public"> показывать на главной Galène</label>
-    <button class="pri" type="submit">Создать комнату</button>
+    <label>Назва (латиниця, цифри, - _)<input type="text" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" placeholder="team-sync"></label>
+    <label>Показувана назва<input type="text" name="displayName" maxlength="100"></label>
+    <label>Макс. учасників (0 — без обмеження)<input type="number" name="maxClients" min="0" max="1000" value="0"></label>
+    <label class="chk"><input type="checkbox" name="allowRecording" checked> дозволити запис</label>
+    <label class="chk"><input type="checkbox" name="public"> показувати на головній Galène</label>
+    <label class="wide">Учасники кімнати — імена через кому <span id="ulimit" class="mut"></span>
+      <textarea name="users" placeholder="olena, petro, maria-k"></textarea>
+      <small>Кожному буде створено користувача з роллю «Учасник (камера, мікрофон)» і власним паролем. Паролі
+      покажуться один раз після створення. Лишіть поле порожнім, якщо користувачі не потрібні.</small>
+    </label>
+    <button class="pri" type="submit">Створити кімнату</button>
   </form>
 </section>
 
 <div id="secret"></div>
-<div id="rooms"><p class="mut">Загрузка…</p></div>
+<div id="rooms"><p class="mut">Завантаження…</p></div>
 <div id="toast" role="status"></div>
 
 <script>
 (function () {
   var roomsEl = document.getElementById('rooms'), secretEl = document.getElementById('secret'), toastEl = document.getElementById('toast');
-  var roles = {}, toastTimer;
+  var roles = {}, maxUsers = 50, toastTimer;
 
   function toast(t, err) {
     toastEl.textContent = t; toastEl.className = err ? 'err' : ''; toastEl.style.display = 'block';
@@ -88,21 +96,45 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
     Object.keys(roles).forEach(function (k) { var o = el('option', { value: k, text: roles[k] }); if (k === val) o.selected = true; s.appendChild(o); });
     return s;
   }
-  function showSecret(room, user, password, extra) {
+  function copyBtn(text) {
+    return el('button', { type: 'button', text: 'Копіювати', onclick: function () {
+      navigator.clipboard && navigator.clipboard.writeText(text).then(function () { toast('Скопійовано'); });
+    } });
+  }
+  function secretBox(kids) {
     secretEl.textContent = '';
-    var link = extra || '';
-    var box = el('div', { 'class': 'secret' }, [
-      el('b', { text: 'Данные для входа (показываются один раз)' }), el('br'),
-      document.createTextNode('Комната: '), el('code', { text: room }),
-      document.createTextNode('  Пользователь: '), el('code', { text: user }),
-      document.createTextNode('  Пароль: '), el('code', { text: password }), el('br'),
-      document.createTextNode('Ссылка: '), el('code', { text: link }), document.createTextNode(' '),
-      el('button', { type: 'button', text: 'Копировать', onclick: function () {
-        navigator.clipboard && navigator.clipboard.writeText('Ссылка: ' + link + '\nПользователь: ' + user + '\nПароль: ' + password).then(function () { toast('Скопировано'); });
-      } })
-    ]);
+    var box = el('div', { 'class': 'secret' }, kids);
     secretEl.appendChild(box);
     box.scrollIntoView({ block: 'nearest' });
+  }
+  function showSecret(room, user, password, link) {
+    link = link || '';
+    secretBox([
+      el('b', { text: 'Дані для входу (показуються один раз)' }), el('br'),
+      document.createTextNode('Кімната: '), el('code', { text: room }),
+      document.createTextNode('  Користувач: '), el('code', { text: user }),
+      document.createTextNode('  Пароль: '), el('code', { text: password }), el('br'),
+      document.createTextNode('Посилання: '), el('code', { text: link }), document.createTextNode(' '),
+      copyBtn('Посилання: ' + link + '\nКористувач: ' + user + '\nПароль: ' + password)
+    ]);
+  }
+  function showSecrets(room, link, created, errors) {
+    var tb = el('tbody');
+    created.forEach(function (c) {
+      tb.appendChild(el('tr', {}, [el('td', {}, [el('code', { text: c.user })]), el('td', {}, [el('code', { text: c.password })])]));
+    });
+    var plain = 'Кімната: ' + room + '\nПосилання: ' + link + '\n\n'
+      + created.map(function (c) { return c.user + ' — ' + c.password; }).join('\n');
+    var kids = [
+      el('b', { text: 'Користувачі створені. Паролі показуються один раз — збережіть їх зараз.' }), el('br'),
+      document.createTextNode('Посилання: '), el('code', { text: link }),
+      el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Користувач' }), el('th', { text: 'Пароль' })])]), tb]),
+      copyBtn(plain)
+    ];
+    if (errors && errors.length) {
+      kids.push(el('p', { 'class': 'mut', text: 'Не створено: ' + errors.join('; ') }));
+    }
+    secretBox(kids);
   }
 
   function roomCard(r) {
@@ -113,15 +145,15 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
     ]));
     if (r.description) card.appendChild(el('p', { 'class': 'mut', text: r.description }));
 
-    // Настройки
+    // Налаштування
     var f = el('form', { 'class': 'row' }, [
-      el('label', {}, ['Отображаемое имя', el('input', { type: 'text', name: 'displayName', value: r.displayName || '', maxlength: 100 })]),
-      el('label', {}, ['Макс. участников', el('input', { type: 'number', name: 'maxClients', min: 0, max: 1000, value: r.maxClients || 0 })]),
-      el('label', { 'class': 'chk' }, [el('input', Object.assign({ type: 'checkbox', name: 'allowRecording' }, r.allowRecording ? { checked: '' } : {})), 'запись']),
-      el('label', { 'class': 'chk' }, [el('input', Object.assign({ type: 'checkbox', name: 'public' }, r.public ? { checked: '' } : {})), 'публичная']),
-      el('button', { type: 'submit', text: 'Сохранить' }),
-      el('button', { type: 'button', 'class': 'del', text: 'Удалить комнату', onclick: function () {
-        if (confirm('Удалить комнату «' + r.name + '» вместе со всеми пользователями?')) run(call('DELETE', 'api/admin/rooms/' + encodeURIComponent(r.name)), 'Комната удалена');
+      el('label', {}, ['Показувана назва', el('input', { type: 'text', name: 'displayName', value: r.displayName || '', maxlength: 100 })]),
+      el('label', {}, ['Макс. учасників', el('input', { type: 'number', name: 'maxClients', min: 0, max: 1000, value: r.maxClients || 0 })]),
+      el('label', { 'class': 'chk' }, [el('input', Object.assign({ type: 'checkbox', name: 'allowRecording' }, r.allowRecording ? { checked: '' } : {})), 'запис']),
+      el('label', { 'class': 'chk' }, [el('input', Object.assign({ type: 'checkbox', name: 'public' }, r.public ? { checked: '' } : {})), 'публічна']),
+      el('button', { type: 'submit', text: 'Зберегти' }),
+      el('button', { type: 'button', 'class': 'del', text: 'Видалити кімнату', onclick: function () {
+        if (confirm('Видалити кімнату «' + r.name + '» разом з усіма користувачами?')) run(call('DELETE', 'api/admin/rooms/' + encodeURIComponent(r.name)), 'Кімнату видалено');
       } })
     ]);
     f.onsubmit = function (ev) {
@@ -129,64 +161,66 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
       run(call('PATCH', 'api/admin/rooms/' + encodeURIComponent(r.name), {
         displayName: f.displayName.value, description: r.description || '', maxClients: +f.maxClients.value || 0,
         allowRecording: f.allowRecording.checked, public: f.public.checked
-      }), 'Сохранено');
+      }), 'Збережено');
     };
     card.appendChild(f);
 
-    // Пользователи
-    card.appendChild(el('h3', { text: 'Пользователи' }));
+    // Користувачі
+    card.appendChild(el('h3', { text: 'Користувачі' }));
     var tb = el('tbody');
-    if (!r.users.length) tb.appendChild(el('tr', {}, [el('td', { colspan: 3, 'class': 'mut', text: 'Пока нет именных пользователей' })]));
+    if (!r.users.length) tb.appendChild(el('tr', {}, [el('td', { colspan: 3, 'class': 'mut', text: 'Іменних користувачів поки немає' })]));
     r.users.forEach(function (u) {
-      var pwBtn = el('button', { type: 'button', text: 'Новый пароль', onclick: function () {
-        var p = prompt('Новый пароль для «' + u.name + '» (пусто — сгенерировать):', '');
+      var pwBtn = el('button', { type: 'button', text: 'Новий пароль', onclick: function () {
+        var p = prompt('Новий пароль для «' + u.name + '» (порожньо — згенерувати):', '');
         if (p === null) return;
         var pw = p || genPass();
         run(call('PUT', userUrl(r.name, u.name), { role: u.role, password: pw }).then(function () {
           showSecret(r.name, u.name, pw, r.link);
         }));
       } });
-      var delBtn = el('button', { type: 'button', 'class': 'del', text: 'Удалить', onclick: function () {
-        if (confirm('Удалить пользователя «' + u.name + '»?')) run(call('DELETE', userUrl(r.name, u.name)), 'Пользователь удалён');
+      var delBtn = el('button', { type: 'button', 'class': 'del', text: 'Видалити', onclick: function () {
+        if (confirm('Видалити користувача «' + u.name + '»?')) run(call('DELETE', userUrl(r.name, u.name)), 'Користувача видалено');
       } });
       tb.appendChild(el('tr', {}, [el('td', { text: u.name }), el('td', { text: roles[u.role] || u.role }), el('td', { 'class': 'act' }, [pwBtn, ' ', delBtn])]));
     });
-    card.appendChild(el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Имя' }), el('th', { text: 'Роль' }), el('th')])]), tb]));
+    card.appendChild(el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: "Ім'я" }), el('th', { text: 'Роль' }), el('th')])]), tb]));
 
     var uf = el('form', { 'class': 'row', style: 'margin-top:10px' }, [
-      el('label', {}, ['Имя пользователя', el('input', { type: 'text', name: 'user', required: '', pattern: '[\\w.@\\-]{1,64}', placeholder: 'ivan' })]),
+      el('label', {}, ["Імена через кому (до " + maxUsers + ")", el('input', { type: 'text', name: 'user', required: '', placeholder: 'olena, petro' })]),
       el('label', {}, ['Роль', roleSelect('present')]),
-      el('label', {}, ['Пароль (пусто — сгенерировать)', el('input', { type: 'text', name: 'password', autocomplete: 'off' })]),
-      el('button', { type: 'submit', 'class': 'pri', text: 'Добавить пользователя' })
+      el('button', { type: 'submit', 'class': 'pri', text: 'Додати користувачів' })
     ]);
     uf.onsubmit = function (ev) {
       ev.preventDefault();
-      var name = uf.user.value.trim(), pw = uf.password.value;
-      run(call('PUT', userUrl(r.name, name), { role: uf.role.value, password: pw }).then(function (j) {
-        showSecret(r.name, name, j.password || pw || '(без изменений)', r.link);
-      }));
+      var names = uf.user.value;
+      run(call('POST', 'api/admin/rooms/' + encodeURIComponent(r.name) + '/users', { users: names, role: uf.role.value })
+        .then(function (j) {
+          if (j.created && j.created.length) showSecrets(r.name, j.link || r.link, j.created, j.errors);
+          else if (j.errors && j.errors.length) throw new Error(j.errors.join('; '));
+          uf.user.value = '';
+        }));
     };
     card.appendChild(uf);
 
-    // Гостевой доступ
+    // Гостьовий доступ
     var d = el('details', r.wildcard ? { open: '' } : {});
-    d.appendChild(el('summary', { text: 'Гостевой доступ (любое имя)' + (r.wildcard ? ' — включён' : '') }));
-    d.appendChild(el('p', { 'class': 'mut', text: 'Любой человек сможет войти под любым именем. Без пароля — вход по одной ссылке; с паролем — общий пароль для всех гостей.' }));
+    d.appendChild(el('summary', { text: "Гостьовий доступ (будь-яке ім'я)" + (r.wildcard ? ' — увімкнено' : '') }));
+    d.appendChild(el('p', { 'class': 'mut', text: "Будь-хто зможе увійти під будь-яким іменем. Без пароля — вхід за одним посиланням; з паролем — спільний пароль для всіх гостей." }));
     var wf = el('form', { 'class': 'row' }, [
       el('label', {}, ['Роль гостей', roleSelect(r.wildcard ? r.wildcard.role : 'present')]),
-      el('label', {}, ['Общий пароль (пусто — без пароля)', el('input', { type: 'text', name: 'password', autocomplete: 'off' })]),
-      el('button', { type: 'submit', text: r.wildcard ? 'Обновить' : 'Включить гостевой доступ' })
+      el('label', {}, ['Спільний пароль (порожньо — без пароля)', el('input', { type: 'text', name: 'password', autocomplete: 'off' })]),
+      el('button', { type: 'submit', text: r.wildcard ? 'Оновити' : 'Увімкнути гостьовий доступ' })
     ]);
     wf.onsubmit = function (ev) {
       ev.preventDefault();
       var pw = wf.password.value;
       run(call('PUT', 'api/admin/rooms/' + encodeURIComponent(r.name) + '/wildcard', { role: wf.role.value, password: pw }).then(function () {
-        showSecret(r.name, '(любое имя)', pw || '(без пароля)', r.link);
+        showSecret(r.name, "(будь-яке ім'я)", pw || '(без пароля)', r.link);
       }));
     };
     d.appendChild(wf);
-    if (r.wildcard) d.appendChild(el('p', {}, [el('button', { type: 'button', 'class': 'del', text: 'Отключить гостевой доступ', onclick: function () {
-      run(call('DELETE', 'api/admin/rooms/' + encodeURIComponent(r.name) + '/wildcard'), 'Гостевой доступ отключён');
+    if (r.wildcard) d.appendChild(el('p', {}, [el('button', { type: 'button', 'class': 'del', text: 'Вимкнути гостьовий доступ', onclick: function () {
+      run(call('DELETE', 'api/admin/rooms/' + encodeURIComponent(r.name) + '/wildcard'), 'Гостьовий доступ вимкнено');
     } })]));
     card.appendChild(d);
     return card;
@@ -201,20 +235,31 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 
   function load() {
     call('GET', 'api/admin/rooms').then(function (j) {
-      roles = j.roles; roomsEl.textContent = '';
-      if (!j.rooms.length) roomsEl.appendChild(el('p', { 'class': 'mut', text: 'Комнат пока нет — создайте первую выше.' }));
+      roles = j.roles; maxUsers = j.maxUsers || maxUsers;
+      document.getElementById('ulimit').textContent = '(1–' + maxUsers + ')';
+      roomsEl.textContent = '';
+      if (!j.rooms.length) roomsEl.appendChild(el('p', { 'class': 'mut', text: 'Кімнат поки немає — створіть першу вище.' }));
       j.rooms.forEach(function (r) { roomsEl.appendChild(roomCard(r)); });
-    }, function (e) { roomsEl.textContent = ''; roomsEl.appendChild(el('p', { 'class': 'mut', text: 'Ошибка: ' + e.message })); });
+    }, function (e) { roomsEl.textContent = ''; roomsEl.appendChild(el('p', { 'class': 'mut', text: 'Помилка: ' + e.message })); });
   }
 
   var nf = document.getElementById('newroom');
   nf.onsubmit = function (ev) {
     ev.preventDefault();
-    var name = nf.name.value.trim();
-    run(call('POST', 'api/admin/rooms', {
+    var name = nf.name.value.trim(), users = nf.users.value.trim();
+    call('POST', 'api/admin/rooms', {
       name: name, displayName: nf.displayName.value, maxClients: +nf.maxClients.value || 0,
       allowRecording: nf.allowRecording.checked, public: nf.public.checked
-    }), 'Комната «' + name + '» создана').then(function () { nf.reset(); });
+    }).then(function () {
+      if (!users) { toast('Кімнату «' + name + '» створено'); nf.reset(); load(); return; }
+      return call('POST', 'api/admin/rooms/' + encodeURIComponent(name) + '/users', { users: users, role: 'present' })
+        .then(function (j) {
+          toast('Кімнату «' + name + '» створено, користувачів: ' + (j.created || []).length);
+          nf.reset(); load();
+          if (j.created && j.created.length) showSecrets(name, j.link, j.created, j.errors);
+          else if (j.errors && j.errors.length) toast('Користувачів не створено: ' + j.errors.join('; '), true);
+        });
+    }).catch(function (e) { toast(e.message, true); load(); });
   };
   load();
 })();

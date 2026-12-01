@@ -51,8 +51,8 @@ QUIET_SEC = int(float(os.environ.get("QUIET_MINUTES", "5")) * 60)
 SESSION_GAP_SEC = int(float(os.environ.get("SESSION_GAP_MINUTES", "10")) * 60)
 RETRY_SEC = int(os.environ.get("RETRY_MINUTES", "30")) * 60
 DISPLAY_TZ = ZoneInfo(os.environ.get("DISPLAY_TZ", "Europe/Berlin"))
-# Где лежит веб-клиент galene-player (путь на этом же домене или полный URL): ссылка в админ-панели
-# и ссылки автоматического входа. Недопустимое значение заменяется значением по умолчанию.
+# Де лежить веб-клієнт galene-player (шлях на цьому ж домені або повний URL): посилання в адмінпанелі
+# та посилання автоматичного входу. Неприпустиме значення замінюється значенням за замовчуванням.
 PLAYER_PATH = os.environ.get("PLAYER_PATH", "/player/").strip()
 if not re.fullmatch(r"(/[^\s\"'<>\\]*|https?://[^\s\"'<>\\]+)", PLAYER_PATH):
     PLAYER_PATH = "/player/"
@@ -70,6 +70,7 @@ ACTIVE_SEC = int(os.environ.get("ACTIVE_SEC", "30"))   # файл змінюва
 SPEC_ENABLED = os.environ.get("SPECTROGRAMS", "1") != "0"
 SPEC_PX_PER_SEC = float(os.environ.get("SPEC_PX_PER_SEC", "6"))   # щільність картинки, пікселів на секунду звуку
 SPEC_HEIGHT = int(os.environ.get("SPEC_HEIGHT", "44"))
+MAX_BULK_USERS = max(1, int(os.environ.get("MAX_BULK_USERS", "50")))   # скільки користувачів можна створити одним списком
 SHORT_TRACK_SEC = float(os.environ.get("SHORT_TRACK_SEC", "10"))   # коротші доріжки ховаються у згортку на сторінці
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8090"))
@@ -430,7 +431,7 @@ def process(sess: Session, old: dict | None) -> dict:
         mix_ogg(inputs, out_dir / "mixed.ogg")
         mixed = {"ogg": "mixed.ogg", "size": (out_dir / "mixed.ogg").stat().st_size,
                  "duration": duration_of(out_dir / "mixed.ogg"),
-                 "download_name": download_name(sess, "общая-запись")}
+                 "download_name": download_name(sess, "загальний-запис")}
         mixed["spec"] = ensure_spec(out_dir, "mixed.ogg", mixed["duration"], force=True)
 
     keep = ({f["ogg"] for f in audio} | {f["spec"] for f in audio if f.get("spec")}
@@ -536,13 +537,13 @@ def delete_session(sid: str) -> dict:
     Оригінали в самій теці групи теж видаляємо, інакше сканер збере цей дзвінок наново.
     """
     if not SAFE_RE.match(sid):
-        raise ValueError("Некорректный идентификатор")
+        raise ValueError("Некоректний ідентифікатор")
     with SCAN_LOCK:
         meta = read_meta(sid)
         if not meta:
             raise LookupError("Звонок не найден")
         if meta.get("status") in ("recording", "processing"):
-            raise ValueError("Звонок ещё записывается или обрабатывается")
+            raise ValueError("Дзвінок ще записується або обробляється")
         group = meta["group"]
         names = {f["source"] for f in meta.get("files", [])}
         for sess in sessionize(discover()):          # оригінали, які ще лежать у теці групи
@@ -582,14 +583,14 @@ def human_dur(sec: float) -> str:
     h, rem = divmod(sec, 3600)
     m, s = divmod(rem, 60)
     if h:
-        return f"{h} ч {m} мин"
+        return f"{h} год {m} хв"
     if m:
-        return f"{m} мин {s} с" if m < 10 else f"{m} мин"
+        return f"{m} хв {s} с" if m < 10 else f"{m} хв"
     return f"{s} с"
 
 
 def render_files(m: dict) -> str:
-    """Дорожки звонка: ссылка на скачивание + сонограмма на общей временной шкале дзвінка."""
+    """Доріжки дзвінка: посилання на завантаження + сонограма на спільній часовій шкалі."""
     e = html.escape
     sid = m["id"]
     mx = m.get("mixed")
@@ -607,11 +608,11 @@ def render_files(m: dict) -> str:
 
     out = []
     if mx:
-        out.append(f'<div class="trk mix"><div class="lbl"><a class="dl" href="files/{e(sid)}/{e(mx["ogg"])}">⬇ Общая запись</a> '
+        out.append(f'<div class="trk mix"><div class="lbl"><a class="dl" href="files/{e(sid)}/{e(mx["ogg"])}">⬇ Загальний запис</a> '
                    f'<small>{e(human_dur(mx["duration"]))} · {e(human_size(mx["size"]))}</small></div>'
-                   f'{lane(mx, 0.0, 100.0, "Общая запись")}</div>')
+                   f'{lane(mx, 0.0, 100.0, "Загальний запис")}</div>')
     else:
-        out.append("<small>нет звука</small>")
+        out.append("<small>немає звуку</small>")
 
     def trk(f: dict) -> str:
         left = max(0.0, (f["start"] - t0) / total * 100)
@@ -632,14 +633,14 @@ def render_files(m: dict) -> str:
     mute = [f for f in m.get("files", []) if not f.get("has_audio")]
     out += [trk(f) for f in main]
     if short:
-        out.append(f'<details class="fold"><summary>Короткие дорожки (меньше {int(SHORT_TRACK_SEC)} с): {len(short)}'
+        out.append(f'<details class="fold"><summary>Короткі доріжки (менше {int(SHORT_TRACK_SEC)} с): {len(short)}'
                    f' <small>{by_participant(short)}</small></summary>'
                    + "".join(trk(f) for f in short) + "</details>")
     if mute:
-        out.append(f'<details class="fold"><summary>Без звука (видео/экран): {len(mute)}'
+        out.append(f'<details class="fold"><summary>Без звуку (відео/екран): {len(mute)}'
                    f' <small>{by_participant(mute)}</small></summary>'
-                   f'<div class="trk mute"><small>Эти файлы записаны Galène для видео или демонстрации экрана и звука не содержат; '
-                   f'в общий микс они не входят.</small></div></details>')
+                   f'<div class="trk mute"><small>Ці файли Galène записала для відео чи демонстрації екрана, звуку в них немає; '
+                   f'у загальний мікс вони не входять.</small></div></details>')
     return "".join(out)
 
 
@@ -653,26 +654,26 @@ def render_index() -> str:
         when = fmt_local(start, "%d.%m.%Y %H:%M")
         end_fmt = "%H:%M" if fmt_local(start, "%d.%m") == fmt_local(end, "%d.%m") else "%d.%m %H:%M"
         can_del = status in ("ready", "error")
-        pick = (f'<input type="checkbox" class="pick" data-sid="{e(sid)}" aria-label="Выбрать звонок">' if can_del else "")
+        pick = (f'<input type="checkbox" class="pick" data-sid="{e(sid)}" aria-label="Вибрати дзвінок">' if can_del else "")
         when_html = (f'<label class="when">{pick}<span><b>{e(when)}</b> – {e(fmt_local(end, end_fmt))}'
                      f"<br><small>{e(human_dur(end - start))}</small></span></label>"
-                     + (f'<button type="button" class="delbtn" data-sid="{e(sid)}">Удалить</button>' if can_del else ""))
+                     + (f'<button type="button" class="delbtn" data-sid="{e(sid)}">Видалити</button>' if can_del else ""))
         if status == "ready":
             files_html = render_files(m)
         elif status == "recording":
-            files_html = (f'<span class="badge rec">Идёт запись…</span> '
-                          f'<small>участников: {m.get("participants_count", "?")}. Файлы появятся после завершения звонка</small>')
+            files_html = (f'<span class="badge rec">Триває запис…</span> '
+                          f'<small>учасників: {m.get("participants_count", "?")}. Файли буде показано після завершення дзвінка</small>')
         elif status == "processing":
-            files_html = '<span class="badge proc">Обработка…</span>'
+            files_html = '<span class="badge proc">Обробка…</span>'
         else:
-            files_html = f'<span class="badge err">Ошибка</span> <small>{e(m.get("error") or "")}</small>'
+            files_html = f'<span class="badge err">Помилка</span> <small>{e(m.get("error") or "")}</small>'
         rows.append(f"<tr><td>{when_html}</td><td>{e(m['group'])}</td><td>{files_html}</td></tr>")
-    body = "\n".join(rows) or '<tr><td colspan="3"><small>Записей пока нет.</small></td></tr>'
+    body = "\n".join(rows) or '<tr><td colspan="3"><small>Записів поки немає.</small></td></tr>'
     scanned = fmt_local(STATE["last_scan"], "%d.%m.%Y %H:%M:%S") if STATE["last_scan"] else "—"
     return f"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8">
+<html lang="uk"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Записи звонков</title>
+<title>Записи дзвінків</title>
 <style>
 :root {{ color-scheme: light dark; --lane:#eef0f3; --bg:#fff; --fg:#1b1f24; --mut:#667; --line:#dde1e6; --acc:#1a6fd6; }}
 @media (prefers-color-scheme: dark) {{ :root {{ --lane:#20252b; --bg:#14171b; --fg:#e6e8eb; --mut:#98a; --line:#2b3138; --acc:#6aa8ff; }} }}
@@ -720,12 +721,12 @@ button.delbtn {{ margin-top:6px; padding:2px 10px; font-size:12px; color:#c62828
 th button.delbtn {{ margin:4px 0 0; text-transform:none; letter-spacing:0; display:block; }}
 @media (max-width:720px) {{ th:nth-child(2), td:nth-child(2) {{ display:none; }} }}
 </style></head><body><main>
-<header><h1>Записи звонков</h1><a class="navlink" href="admin">Админ-панель →</a></header>
-<p class="sub">Формат OGG (звук). Страница обновляется раз в минуту · последняя проверка: {e(scanned)}</p>
-<section id="rooms" aria-label="Запись в комнатах"><h2>Комнаты</h2><div id="roomlist" class="roomlist"><small>Загрузка…</small></div>
+<header><h1>Записи дзвінків</h1><a class="navlink" href="admin">Адмінпанель →</a></header>
+<p class="sub">Формат OGG (звук). Сторінка оновлюється раз на хвилину · остання перевірка: {e(scanned)}</p>
+<section id="rooms" aria-label="Запис у кімнатах"><h2>Кімнати</h2><div id="roomlist" class="roomlist"><small>Завантаження…</small></div>
 <p id="roommsg" class="roommsg" role="status"></p></section>
 <table>
-<thead><tr><th>Дата и время звонка <button type="button" id="delsel" class="delbtn" disabled>Удалить отмеченные</button></th><th>Группа</th><th>Файлы <small>(клик по сонограмме — прослушать с этого места)</small></th></tr></thead>
+<thead><tr><th>Дата й час дзвінка <button type="button" id="delsel" class="delbtn" disabled>Видалити позначені</button></th><th>Група</th><th>Файли <small>(клік по сонограмі — слухати з цього місця)</small></th></tr></thead>
 <tbody>
 {body}
 </tbody></table>
@@ -735,10 +736,10 @@ th button.delbtn {{ margin:4px 0 0; text-transform:none; letter-spacing:0; displ
   var delsel = document.getElementById('delsel');
   function hdr() {{ return {{ 'X-Requested-With': 'recordings-ui' }}; }}
   function picked() {{ return Array.prototype.slice.call(document.querySelectorAll('.pick:checked')); }}
-  function sync() {{ var n = picked().length; delsel.disabled = !n; delsel.textContent = n ? 'Удалить отмеченные (' + n + ')' : 'Удалить отмеченные'; }}
+  function sync() {{ var n = picked().length; delsel.disabled = !n; delsel.textContent = n ? 'Видалити позначені (' + n + ')' : 'Видалити позначені'; }}
   function remove(sids) {{
-    var msg = sids.length === 1 ? 'Удалить этот звонок безвозвратно?' : 'Удалить звонки (' + sids.length + ') безвозвратно?';
-    if (!confirm(msg + '\\nБудут удалены OGG-файлы, сонограммы и оригиналы (.webm) из папок записи.')) return;
+    var msg = sids.length === 1 ? 'Видалити цей дзвінок безповоротно?' : 'Видалити дзвінки (' + sids.length + ') безповоротно?';
+    if (!confirm(msg + '\\nБудуть видалені OGG-файли, сонограми та оригінали (.webm) з тек запису.')) return;
     var errs = [];
     sids.reduce(function (p, sid) {{
       return p.then(function () {{
@@ -747,7 +748,7 @@ th button.delbtn {{ margin:4px 0 0; text-transform:none; letter-spacing:0; displ
         }});
       }});
     }}, Promise.resolve()).then(function () {{
-      if (errs.length) alert('Не всё удалено:\\n' + errs.join('\\n'));
+      if (errs.length) alert('Видалено не все:\\n' + errs.join('\\n'));
       location.reload();
     }});
   }}
@@ -791,14 +792,14 @@ th button.delbtn {{ margin:4px 0 0; text-transform:none; letter-spacing:0; displ
   function hdr() {{ return {{ 'X-Requested-With': 'recordings-ui', 'Content-Type': 'application/json' }}; }}
   function render(rooms) {{
     list.textContent = '';
-    if (!rooms.length) {{ list.innerHTML = '<small>Комнат нет. Создайте их в админ-панели.</small>'; return; }}
+    if (!rooms.length) {{ list.innerHTML = '<small>Кімнат немає. Створіть їх в адмінпанелі.</small>'; return; }}
     rooms.forEach(function (r) {{
       var row = document.createElement('div'); row.className = 'room';
       var nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = r.displayName || r.name;
       var st = document.createElement('span'); st.className = 'st' + (r.recording ? ' on' : '');
-      st.textContent = !r.allowRecording ? 'запись в комнате отключена' : (r.recording ? '● идёт запись' : 'запись не идёт');
-      var b1 = document.createElement('button'); b1.className = 'start'; b1.textContent = '● Старт записи';
-      var b2 = document.createElement('button'); b2.textContent = '■ Стоп записи';
+      st.textContent = !r.allowRecording ? 'запис у кімнаті вимкнено' : (r.recording ? '● триває запис' : 'запис не триває');
+      var b1 = document.createElement('button'); b1.className = 'start'; b1.textContent = '● Старт запису';
+      var b2 = document.createElement('button'); b2.textContent = '■ Стоп запису';
       b1.disabled = !r.allowRecording; b2.disabled = !r.allowRecording;
       b1.onclick = function () {{ act(r.name, 'record'); }}; b2.onclick = function () {{ act(r.name, 'unrecord'); }};
       row.append(nm, st, b1, b2); list.appendChild(row);
@@ -806,17 +807,17 @@ th button.delbtn {{ margin:4px 0 0; text-transform:none; letter-spacing:0; displ
   }}
   function load() {{
     fetch('api/rooms', {{ headers: hdr() }}).then(function (x) {{ return x.json().then(function (j) {{ return [x.ok, j]; }}); }})
-      .then(function (a) {{ if (a[0]) render(a[1]); else list.innerHTML = '<small>' + (a[1].detail || 'Ошибка') + '</small>'; }})
-      .catch(function () {{ list.innerHTML = '<small>Не удалось получить список комнат</small>'; }});
+      .then(function (a) {{ if (a[0]) render(a[1]); else list.innerHTML = '<small>' + (a[1].detail || 'Помилка') + '</small>'; }})
+      .catch(function () {{ list.innerHTML = '<small>Не вдалося отримати список кімнат</small>'; }});
   }}
   function act(room, action) {{
     if (busy) return; busy = true;
     var btns = list.querySelectorAll('button'); btns.forEach(function (b) {{ b.disabled = true; }});
-    say('Подключаюсь к комнате «' + room + '»…');
+    say('Підключаюся до кімнати «' + room + '»…');
     fetch('api/rooms/' + encodeURIComponent(room) + '/' + action, {{ method: 'POST', headers: hdr(), body: '{{}}' }})
       .then(function (x) {{ return x.json().then(function (j) {{ return [x.ok, j]; }}); }})
-      .then(function (a) {{ say(a[0] ? a[1].message : (a[1].detail || 'Ошибка'), !a[0]); }})
-      .catch(function () {{ say('Сеть недоступна', true); }})
+      .then(function (a) {{ say(a[0] ? a[1].message : (a[1].detail || 'Помилка'), !a[0]); }})
+      .catch(function () {{ say('Мережа недоступна', true); }})
       .then(function () {{ busy = false; load(); }});
   }}
   load();
@@ -892,7 +893,7 @@ def build_app():
             raise
         except Exception as e:  # noqa: BLE001
             log.exception("API error")
-            raise HTTPException(502, f"Ошибка: {e}") from None
+            raise HTTPException(502, f"Помилка: {e}") from None
 
     # --- сторінки та файли -------------------------------------------------
     @app.get("/healthz", response_class=PlainTextResponse)
@@ -962,7 +963,7 @@ def build_app():
         except ValueError as e:
             raise HTTPException(409, str(e)) from None
         except OSError as e:
-            raise HTTPException(500, f"Не удалось удалить файлы: {e}") from None
+            raise HTTPException(500, f"Не вдалося видалити файли: {e}") from None
 
     # --- кімнати: старт/стоп запису (рівень «записи») -------------------------
     @app.get("/api/rooms", dependencies=[Depends(auth), Depends(csrf)])
@@ -1004,6 +1005,21 @@ def build_app():
         role: str = "present"
         password: str = Field("", max_length=200)
 
+    class BulkUsersIn(BaseModel):
+        """Список імен через кому: створює одразу кілька користувачів кімнати."""
+        users: str = Field("", max_length=4000)
+        role: str = "present"
+
+        def names(self) -> list[str]:
+            out, seen = [], set()
+            for raw in re.split(r"[,;\n\r\t]+", self.users or ""):
+                u = raw.strip()
+                if not u or u.lower() in seen:
+                    continue
+                seen.add(u.lower())
+                out.append(u)
+            return out
+
     adm = [Depends(auth_admin), Depends(csrf)]
 
     @app.get("/api/admin/rooms", dependencies=adm)
@@ -1017,7 +1033,7 @@ def build_app():
                               "allowRecording": bool(d.get("allow-recording")),
                               "public": bool(d.get("public")), "maxClients": d.get("max-clients", 0),
                               "link": galene.room_link(name), **galene.list_users(name)})
-            return {"rooms": rooms, "roles": galene.ROLES}
+            return {"rooms": rooms, "roles": galene.ROLES, "maxUsers": MAX_BULK_USERS}
         return wrap(build)
 
     @app.post("/api/admin/rooms", dependencies=adm)
@@ -1034,6 +1050,29 @@ def build_app():
     def admin_delete_room(name: str) -> dict:
         wrap(galene.delete_room, name)
         return {"ok": True}
+
+    @app.post("/api/admin/rooms/{name}/users", dependencies=adm)
+    def admin_bulk_users(name: str, body: BulkUsersIn) -> dict:
+        """Створює до MAX_BULK_USERS користувачів кімнати з паролями, що генеруються."""
+        names = body.names()
+        if not names:
+            raise HTTPException(400, "Не вказано жодного імені")
+        if len(names) > MAX_BULK_USERS:
+            raise HTTPException(400, f"Забагато імен: {len(names)} (максимум {MAX_BULK_USERS})")
+
+        def build():
+            created, errors = [], []
+            for u in names:
+                try:
+                    password = galene.put_user(name, u, body.role, None)
+                    if password is None:             # користувач уже існував → ставимо йому новий пароль
+                        password = galene.gen_password()
+                        galene.put_user(name, u, body.role, password)
+                    created.append({"user": u, "password": password})
+                except galene.GaleneError as exc:
+                    errors.append(f"{u}: {exc.message}")
+            return {"created": created, "errors": errors, "link": galene.room_link(name)}
+        return wrap(build)
 
     @app.put("/api/admin/rooms/{name}/users/{user}", dependencies=adm)
     def admin_put_user(name: str, user: str, body: UserIn) -> dict:
