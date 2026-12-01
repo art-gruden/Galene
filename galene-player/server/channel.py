@@ -26,16 +26,16 @@ def _num(v, default=None):
     try:
         f = float(v)
     except (TypeError, ValueError):
-        raise ChannelError("Время должно быть числом (секунды)") from None
+        raise ChannelError("Час має бути числом (секунди)") from None
     if f != f or f < 0 or f > 10 ** 7:
-        raise ChannelError("Время вне допустимого диапазона")
+        raise ChannelError("Час поза допустимим діапазоном")
     return f
 
 
 class Channel:
     def __init__(self, hub, room: str):
         self.hub, self.room = hub, room
-        self.profile = {"username": "Плеер", "password": ""}
+        self.profile = {"username": "Плеєр", "password": ""}
         self.playlist: list[dict] = []
         self.index = 0
         self.status = "idle"                      # idle | playing | paused
@@ -68,7 +68,7 @@ class Channel:
     def _meta(self, it: dict) -> dict:
         m = self.hub.library.get(it["file"])
         if not m:
-            raise ChannelError("Файла нет в библиотеке (удалён?)", 404)
+            raise ChannelError("Файла немає в бібліотеці (видалено?)", 404)
         return m
 
     def _bounds(self, it: dict) -> tuple[float, float | None]:
@@ -106,7 +106,7 @@ class Channel:
 
     def load_dict(self, d: dict) -> None:
         p = d.get("profile") or {}
-        self.profile = {"username": str(p.get("username") or "Плеер")[:64], "password": str(p.get("password") or "")}
+        self.profile = {"username": str(p.get("username") or "Плеєр")[:64], "password": str(p.get("password") or "")}
         self.playlist = [i for i in (d.get("playlist") or []) if isinstance(i, dict) and i.get("file")]
         for i in self.playlist:
             i.setdefault("uid", secrets.token_hex(6))
@@ -122,20 +122,20 @@ class Channel:
         out, seen = [], set()
         for raw in items or []:
             if not isinstance(raw, dict):
-                raise ChannelError("Некорректный элемент плейлиста")
+                raise ChannelError("Некоректний елемент плейлиста")
             fid = str(raw.get("file") or "")
             if not self.hub.library.get(fid):
-                raise ChannelError(f"Файла «{fid}» нет в библиотеке", 404)
+                raise ChannelError(f"Файла «{fid}» немає в бібліотеці", 404)
             start, end = _num(raw.get("start"), 0.0), _num(raw.get("end"), None)
             if end is not None and end <= start:
-                raise ChannelError("Конец фрагмента должен быть больше начала")
+                raise ChannelError("Кінець фрагмента має бути більшим за початок")
             uid = str(raw.get("uid") or "")
             if not uid or uid in seen:
                 uid = secrets.token_hex(6)
             seen.add(uid)
             out.append({"uid": uid, "file": fid, "start": start, "end": end})
         if len(out) > 500:
-            raise ChannelError("В плейлисте не больше 500 элементов")
+            raise ChannelError("У плейлисті не більше ніж 500 елементів")
         return out
 
     async def set_playlist(self, items: list, index: int | None = None) -> None:
@@ -170,12 +170,12 @@ class Channel:
         self.hub.changed(save=True)
 
     async def append(self, items: list) -> int:
-        """Добавляет в конец плейлиста (атомарно, не затирая параллельные правки). Возвращает индекс первого нового."""
+        """Додає в кінець плейлиста (атомарно, не затираючи паралельні правки). Повертає індекс першого нового."""
         new = self.clean_items(items)
         async with self._lock:
             first = len(self.playlist)
             if first + len(new) > 500:
-                raise ChannelError("В плейлисте не больше 500 элементов")
+                raise ChannelError("У плейлисті не більше ніж 500 елементів")
             seen = {i["uid"] for i in self.playlist}
             for i in new:
                 if i["uid"] in seen:
@@ -190,10 +190,10 @@ class Channel:
     async def play(self, index: int | None = None, position: float | None = None) -> None:
         async with self._lock:
             if not self.playlist:
-                raise ChannelError("Плейлист пуст")
+                raise ChannelError("Плейлист порожній")
             if index is not None:
                 if not 0 <= index < len(self.playlist):
-                    raise ChannelError("Нет такого элемента плейлиста")
+                    raise ChannelError("Немає такого елемента плейлиста")
                 self.index = index
                 if position is None:
                     position = self.playlist[index].get("start") or 0.0
@@ -205,7 +205,7 @@ class Channel:
             await self._start_pump(position)
             self.status, self.finished, self.error = "playing", False, ""
             self._cancel_idle()
-            self.log("info", f"▶ {self.hub.library.name(it['file'])} с {position:.1f} с")
+            self.log("info", f"▶ {self.hub.library.name(it['file'])} з {position:.1f} с")
         self.hub.changed(save=True)
 
     async def pause(self) -> None:
@@ -235,14 +235,14 @@ class Channel:
         it = self.item()
         self.status, self.pos = "idle", (it.get("start") or 0.0) if it else 0.0
         if was != "idle":
-            self.log("info", "■ остановлено")
+            self.log("info", "■ зупинено")
         self._schedule_idle(settings.IDLE_UNPUBLISH_SEC)
 
     async def seek(self, t: float) -> None:
         async with self._lock:
             it = self.item()
             if not it:
-                raise ChannelError("Плейлист пуст")
+                raise ChannelError("Плейлист порожній")
             start, end = self._bounds(it)
             dur = float(self._meta(it).get("duration") or 0)
             limit = end if end is not None else dur
@@ -277,7 +277,7 @@ class Channel:
 
     def set_volume(self, v: float) -> None:
         if not 0.0 <= v <= 2.0:
-            raise ChannelError("Громкость 0…2")
+            raise ChannelError("Гучність 0…2")
         self.volume = v
         self.hub.changed(save=True)
 
@@ -311,7 +311,7 @@ class Channel:
         _ = meta
 
     def pull_frame(self) -> bytes:
-        """Вызывается треком каждые 20 мс (в потоке событий): следующий кадр PCM или тишина."""
+        """Викликається треком кожні 20 мс (у потоці подій): наступний кадр PCM або тиша."""
         p = self._pump
         if self.status != "playing" or p is None:
             return audio.SILENCE
@@ -332,7 +332,7 @@ class Channel:
                 return
             it = self.item()
             if pump.error and pump.delivered == 0:
-                self.error = f"не удалось воспроизвести «{self.hub.library.name(it['file'])}»: {pump.error}"
+                self.error = f"не вдалося відтворити «{self.hub.library.name(it['file'])}»: {pump.error}"
                 self.log("error", self.error)
                 await self._stop_locked()
                 self.hub.changed(save=True)
@@ -354,7 +354,7 @@ class Channel:
                     self.index = 0
                     await self._stop_locked()
                     self.finished = True
-                    self.log("info", "плейлист закончился")
+                    self.log("info", "плейлист завершився")
             except ChannelError as e:
                 self.error = e.message
                 self.log("error", e.message)
@@ -363,14 +363,14 @@ class Channel:
 
     # ------------------------------------------------------------ соединение с Galène
     async def _credentials(self) -> dict:
-        name = (self.profile.get("username") or "Плеер").strip()
+        name = (self.profile.get("username") or "Плеєр").strip()
         if self.profile.get("password"):
             return {"username": name, "password": self.profile["password"]}
         if galene_ws.admin_configured():
             token = await asyncio.to_thread(galene_ws.create_token, self.room, name)
             return {"token": token}
-        raise galene_ws.GaleneError("Для входа в комнату нужен пароль плеера (настройки канала) или админ-доступ Galène "
-                                    "(GALENE_ADMIN_PASSWORD в /etc/galene-player.env)")
+        raise galene_ws.GaleneError("Для входу в кімнату потрібен пароль плеєра (налаштування каналу) або адмін-доступ Galène "
+                                    "(GALENE_ADMIN_PASSWORD у /etc/galene-player.env)")
 
     async def _ensure_publishing(self) -> None:
         async with self._conn_lock:
@@ -398,7 +398,7 @@ class Channel:
                 self.hub.changed()
                 await sess.publish(audio.PlayerTrack(self))
                 self.conn = "publishing"
-                self.log("info", f"в комнате как «{sess.username}», звук публикуется")
+                self.log("info", f"у кімнаті як «{sess.username}», звук публікується")
                 self._start_stats()
             except galene_ws.GaleneError as e:
                 self.conn, self.error = "error", e.message
@@ -433,11 +433,11 @@ class Channel:
         self.conn, self.users, self.stats = "disconnected", 0, {}
         self.hub.changed()
         if self.status in ("playing", "paused"):
-            self.log("warn", f"связь с комнатой потеряна ({reason}), переподключаюсь")
+            self.log("warn", f"зв'язок із кімнатою втрачено ({reason}), перепідключаюся")
             if self._reconnect_task is None or self._reconnect_task.done():
                 self._reconnect_task = asyncio.ensure_future(self._reconnect())
         else:
-            self.log("info", f"вышел из комнаты ({reason})")
+            self.log("info", f"вийшов із кімнати ({reason})")
 
     async def _reconnect(self) -> None:
         for delay in (2, 5, 10, 20, 30, 30, 30, 60, 60, 60):
@@ -446,11 +446,11 @@ class Channel:
                 return
             try:
                 await self._ensure_publishing()
-                self.log("info", "переподключился к комнате, воспроизведение продолжается")
+                self.log("info", "перепідключився до кімнати, відтворення триває")
                 return
             except ChannelError:
                 continue
-        self.log("error", "не удалось вернуться в комнату, воспроизведение остановлено")
+        self.log("error", "не вдалося повернутися в кімнату, відтворення зупинено")
         async with self._lock:
             await self._stop_locked()
         self.hub.changed(save=True)
@@ -465,7 +465,7 @@ class Channel:
         self._idle_task = asyncio.ensure_future(self._idle_watch(first, leave_only))
 
     async def _idle_watch(self, first: float, leave_only: bool) -> None:
-        """После окончания: снять поток, затем выйти из комнаты (чтобы «Плеер» не висел в списке участников)."""
+        """Після завершення: зняти потік, потім вийти з кімнати (щоб «Плеєр» не висів у списку учасників)."""
         try:
             await asyncio.sleep(first)
             if self.status == "playing":
@@ -483,7 +483,7 @@ class Channel:
             if s and not s.closed:
                 self._sess = None
                 self.conn, self.users, self.stats = "disconnected", 0, {}
-                self.log("info", "вышел из комнаты (простой)")
+                self.log("info", "вийшов із кімнати (простій)")
                 self.hub.changed()
                 await s.close()
         except asyncio.CancelledError:

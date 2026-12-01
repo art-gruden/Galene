@@ -34,7 +34,7 @@ log = logging.getLogger("galene-player")
 
 
 class Hub:
-    """Общий контекст: каналы, библиотека, расписание, события для страниц, сохранение состояния."""
+    """Спільний контекст: канали, бібліотека, розклад, події для сторінок, збереження стану."""
 
     def __init__(self):
         self.loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
@@ -94,7 +94,7 @@ class Hub:
         try:
             self.save_now()
         except OSError as e:
-            log.error("не удалось сохранить состояние: %s", e)
+            log.error("не вдалося зберегти стан: %s", e)
 
     # ------------------------------------------------------------ события
     def log(self, level: str, text: str) -> None:
@@ -139,9 +139,9 @@ class Hub:
         ch = self.channels.get(room)
         if ch is None:
             if not create:
-                raise ChannelError("Такого канала нет", 404)
+                raise ChannelError("Такого каналу немає", 404)
             if not ROOM_RE.match(room) or ".." in room:
-                raise ChannelError("Некорректное имя комнаты")
+                raise ChannelError("Некоректна назва кімнати")
             ch = self.channels[room] = Channel(self, room)
             self.changed(save=True)
         return ch
@@ -154,14 +154,14 @@ class Hub:
 
     async def delete_file(self, fid: str) -> None:
         if not self.library.get(fid):
-            raise LibraryError("Файла нет в библиотеке", 404)
+            raise LibraryError("Файла немає в бібліотеці", 404)
         used = self.scheduler.uses_file(fid)
         if used:
-            raise LibraryError(f"Файл используется в расписании: {', '.join(used)}", 409)
+            raise LibraryError(f"Файл використовується в розкладі: {', '.join(used)}", 409)
         for ch in self.channels.values():
             cur = ch.item()
             if ch.status != "idle" and cur and cur["file"] == fid:
-                raise LibraryError(f"Файл сейчас в эфире (комната {ch.room}): остановите воспроизведение", 409)
+                raise LibraryError(f"Файл зараз в ефірі (кімната {ch.room}): зупиніть відтворення", 409)
         for ch in self.channels.values():
             if any(i["file"] == fid for i in ch.playlist):
                 await ch.set_playlist([i for i in ch.playlist if i["file"] != fid])
@@ -173,7 +173,7 @@ class Hub:
             try:
                 cache = galene_ws.list_rooms()
             except galene_ws.GaleneError as e:
-                self.log("warn", f"список комнат Galène недоступен: {e.message}")
+                self.log("warn", f"список кімнат Galène недоступний: {e.message}")
                 cache = cache or []
             self.rooms_cache = (time.time(), cache)
         return cache
@@ -192,10 +192,10 @@ class Hub:
 
     async def _resume(self, ch: Channel) -> None:
         try:
-            self.log("info", f"[{ch.room}] продолжаю воспроизведение после перезапуска сервиса")
+            self.log("info", f"[{ch.room}] продовжую відтворення після перезапуску сервісу")
             await ch.play(position=ch.pos)
         except ChannelError as e:
-            self.log("error", f"[{ch.room}] не удалось продолжить: {e.message}")
+            self.log("error", f"[{ch.room}] не вдалося продовжити: {e.message}")
 
     def start(self) -> None:
         self.scheduler.start()
@@ -237,12 +237,12 @@ def _download(url: str, dest: Path, auth: tuple[str, str] | None, limit: int) ->
                     break
                 size += len(chunk)
                 if size > limit:
-                    raise LibraryError(f"Файл больше {settings.MAX_UPLOAD_MB} МБ", 413)
+                    raise LibraryError(f"Файл більший за {settings.MAX_UPLOAD_MB} МБ", 413)
                 f.write(chunk)
     except urllib.error.HTTPError as e:
-        raise LibraryError(f"Источник ответил HTTP {e.code}", 502) from None
+        raise LibraryError(f"Джерело відповіло HTTP {e.code}", 502) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise LibraryError(f"Не удалось скачать: {e}", 502) from None
+        raise LibraryError(f"Не вдалося завантажити: {e}", 502) from None
 
 
 def _recordings_get(path: str):
@@ -269,7 +269,7 @@ def build_app():
         audio.patch_opus(settings.OPUS_BITRATE)
         hub = Hub()
         hub.start()
-        hub.log("info", f"galene-player {settings.VERSION} запущен; файлов в библиотеке: {len(hub.library.list())}")
+        hub.log("info", f"galene-player {settings.VERSION} запущено; файлів у бібліотеці: {len(hub.library.list())}")
         yield
         await hub.stop()
 
@@ -349,7 +349,7 @@ def build_app():
     async def api_channel_create(b: ChannelIn):
         ch = hub.get_channel(b.room.strip(), create=True)
         if b.username is not None:
-            ch.profile["username"] = b.username.strip()[:64] or "Плеер"
+            ch.profile["username"] = b.username.strip()[:64] or "Плеєр"
         if b.password is not None:
             ch.profile["password"] = b.password
         hub.changed(save=True)
@@ -406,7 +406,7 @@ def build_app():
             await ch.stop()
         elif c == "seek":
             if b.position is None:
-                raise ChannelError("Нужна позиция")
+                raise ChannelError("Потрібна позиція")
             await ch.seek(b.position)
         elif c == "next":
             await ch.skip(1)
@@ -424,7 +424,7 @@ def build_app():
                 ch.conn = "disconnected"
                 hub.changed()
         else:
-            raise ChannelError("Неизвестная команда")
+            raise ChannelError("Невідома команда")
         return ch.snapshot()
 
     # --- библиотека
@@ -444,14 +444,14 @@ def build_app():
                 async for chunk in request.stream():
                     size += len(chunk)
                     if size > limit:
-                        raise LibraryError(f"Файл больше {settings.MAX_UPLOAD_MB} МБ (MAX_UPLOAD_MB)", 413)
+                        raise LibraryError(f"Файл більший за {settings.MAX_UPLOAD_MB} МБ (MAX_UPLOAD_MB)", 413)
                     f.write(chunk)
             if size == 0:
-                raise LibraryError("Пустой файл (0 байт)")
-            m = await run_in_threadpool(hub.library.add, tmp, name or "без имени", "upload")
+                raise LibraryError("Порожній файл (0 байт)")
+            m = await run_in_threadpool(hub.library.add, tmp, name or "без назви", "upload")
         finally:
             tmp.unlink(missing_ok=True)
-        hub.log("info", f"загружен «{m['name']}» ({m['size'] / 1048576:.1f} МБ, {m['duration']:.0f} с)")
+        hub.log("info", f"завантажено «{m['name']}» ({m['size'] / 1048576:.1f} МБ, {m['duration']:.0f} с)")
         return m
 
     class ImportIn(BaseModel):
@@ -469,23 +469,23 @@ def build_app():
         try:
             if b.recording:
                 if not settings.RECORDINGS_URL:
-                    raise LibraryError("Сервис записей не настроен (RECORDINGS_URL)", 501)
+                    raise LibraryError("Сервіс записів не налаштовано (RECORDINGS_URL)", 501)
                 if not re.match(r"^files/[^/\\]+/[^/\\]+$", b.recording) or ".." in b.recording:
-                    raise LibraryError("Некорректный путь записи")
+                    raise LibraryError("Некоректний шлях запису")
                 url = settings.RECORDINGS_URL + "/" + "/".join(urllib.parse.quote(p) for p in b.recording.split("/"))
                 auth_pair = (settings.RECORDINGS_USER, settings.RECORDINGS_PASSWORD)
             elif b.url:
                 if urllib.parse.urlparse(b.url).scheme not in ("http", "https"):
-                    raise LibraryError("Поддерживаются только http:// и https:// ссылки")
+                    raise LibraryError("Підтримуються лише http:// і https:// посилання")
                 url, auth_pair = b.url, None
             else:
-                raise LibraryError("Нужна ссылка или запись")
+                raise LibraryError("Потрібне посилання або запис")
             await run_in_threadpool(_download, url, tmp, auth_pair, limit)
-            fallback = urllib.parse.unquote(url.rsplit("/", 1)[-1].split("?")[0]) or "запись.ogg"
+            fallback = urllib.parse.unquote(url.rsplit("/", 1)[-1].split("?")[0]) or "запис.ogg"
             m = await run_in_threadpool(hub.library.add, tmp, b.name or fallback, "import")
         finally:
             tmp.unlink(missing_ok=True)
-        hub.log("info", f"импортирован «{m['name']}»")
+        hub.log("info", f"імпортовано «{m['name']}»")
         return m
 
     @app.get("/api/recordings", dependencies=[Depends(auth)])
@@ -495,7 +495,7 @@ def build_app():
         try:
             return {"configured": True, "sessions": await run_in_threadpool(_recordings_get, "/api/sessions")}
         except (urllib.error.URLError, OSError, ValueError) as e:
-            raise HTTPException(502, f"Сервис записей недоступен: {e}") from None
+            raise HTTPException(502, f"Сервіс записів недоступний: {e}") from None
 
     class RenameIn(BaseModel):
         name: str
@@ -552,7 +552,7 @@ def build_app():
     async def api_schedule_run(sid: str):
         s = hub.scheduler.get(sid)
         if not s:
-            raise ChannelError("Задания нет", 404)
+            raise ChannelError("Завдання немає", 404)
         return {"result": await hub.scheduler.fire(s, manual=True)}
 
     # --- страница
@@ -573,8 +573,8 @@ def build_app():
 
     @app.exception_handler(Exception)
     async def unhandled(_req, exc):
-        log.exception("необработанная ошибка")
-        return JSONResponse({"detail": f"Внутренняя ошибка: {exc}"}, status_code=500)
+        log.exception("необроблена помилка")
+        return JSONResponse({"detail": f"Внутрішня помилка: {exc}"}, status_code=500)
 
     return app
 
@@ -584,7 +584,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if not settings.AUTH_PASSWORD:
-        sys.exit("AUTH_PASSWORD не задан: сервис без пароля не запускается.")
+        sys.exit("AUTH_PASSWORD не задано: сервіс без пароля не запускається.")
     uvicorn.run(build_app(), host=settings.HOST, port=settings.PORT, log_level="warning", access_log=False)
 
 

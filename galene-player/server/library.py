@@ -1,4 +1,4 @@
-"""Библиотека файлов на сервере: оригинал + метаданные + сонограмма (строится один раз при загрузке)."""
+"""Бібліотека файлів на сервері: оригінал + метадані + сонограма (будується один раз під час завантаження)."""
 from __future__ import annotations
 
 import json
@@ -25,12 +25,12 @@ class LibraryError(Exception):
 
 
 def pxpersec(duration: float) -> float:
-    """Плотность сонограммы: 20 пикс/с у коротких файлов, у длинных — так, чтобы ширина не превышала SPEC_MAX_WIDTH."""
+    """Щільність сонограми: 20 пікс/с у коротких файлів, у довгих — так, щоб ширина не перевищувала SPEC_MAX_WIDTH."""
     return min(20.0, max(0.5, settings.SPEC_MAX_WIDTH / max(duration, 1.0)))
 
 
 def probe(path: Path) -> dict:
-    """ffprobe: длительность и параметры первой звуковой дорожки. Бросает LibraryError, если звука нет."""
+    """ffprobe: тривалість і параметри першої звукової доріжки. Кидає LibraryError, якщо звуку немає."""
     p = subprocess.run([settings.FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries",
                         "stream=codec_name,channels,sample_rate,duration:format=duration,format_name,bit_rate",
                         "-of", "json", str(path)], capture_output=True, text=True, timeout=300)
@@ -40,7 +40,7 @@ def probe(path: Path) -> dict:
         j = {}
     streams = j.get("streams") or []
     if p.returncode != 0 or not streams:
-        raise LibraryError("В файле нет звуковой дорожки или формат не распознан (ffprobe не смог его прочитать)", 422)
+        raise LibraryError("У файлі немає звукової доріжки або формат не розпізнано (ffprobe не зміг його прочитати)", 422)
     st, fmt = streams[0], j.get("format") or {}
     dur = 0.0
     for v in (fmt.get("duration"), st.get("duration")):
@@ -56,7 +56,7 @@ def probe(path: Path) -> dict:
             h, mi, s = m[-1]
             dur = int(h) * 3600 + int(mi) * 60 + float(s)
     if dur <= 0.05:
-        raise LibraryError("Не удалось определить длительность файла (пустой или повреждённый)", 422)
+        raise LibraryError("Не вдалося визначити тривалість файла (порожній або пошкоджений)", 422)
     return {"duration": round(dur, 3), "codec": st.get("codec_name", ""), "channels": int(st.get("channels") or 0),
             "sample_rate": int(st.get("sample_rate") or 0), "format": (fmt.get("format_name") or "").split(",")[0]}
 
@@ -102,7 +102,7 @@ class Library:
     def path(self, fid: str) -> Path:
         m = self.get(fid)
         if not m:
-            raise LibraryError("Файла нет в библиотеке", 404)
+            raise LibraryError("Файла немає в бібліотеці", 404)
         return self.root / fid / m["stored"]
 
     def spec_path(self, fid: str) -> Path:
@@ -116,8 +116,8 @@ class Library:
         tmp.replace(d / "meta.json")
 
     def add(self, tmp: Path, name: str, source: str = "upload") -> dict:
-        """Принимает уже сохранённый временный файл: проверяет, что в нём есть звук, и кладёт в библиотеку."""
-        name = re.sub(r"[\x00-\x1f/\\]", "_", name or "").strip()[:200] or "без имени"
+        """Приймає вже збережений тимчасовий файл: перевіряє, що в ньому є звук, і кладе в бібліотеку."""
+        name = re.sub(r"[\x00-\x1f/\\]", "_", name or "").strip()[:200] or "без назви"
         info = probe(tmp)                           # LibraryError, если это не звук
         fid = secrets.token_hex(6)
         ext = Path(name).suffix
@@ -129,7 +129,7 @@ class Library:
             shutil.move(str(tmp), str(d / stored))
         except OSError as e:
             shutil.rmtree(d, ignore_errors=True)
-            raise LibraryError(f"Не удалось сохранить файл: {e}", 500) from None
+            raise LibraryError(f"Не вдалося зберегти файл: {e}", 500) from None
         m = {"id": fid, "name": name, "stored": stored, "size": (d / stored).stat().st_size, "uploaded": time.time(),
              "source": source, "spec": "pending", **info}
         with self._lock:
@@ -142,11 +142,11 @@ class Library:
     def rename(self, fid: str, name: str) -> dict:
         name = re.sub(r"[\x00-\x1f/\\]", "_", name or "").strip()[:200]
         if not name:
-            raise LibraryError("Пустое имя")
+            raise LibraryError("Порожня назва")
         with self._lock:
             m = self._items.get(fid)
             if not m:
-                raise LibraryError("Файла нет в библиотеке", 404)
+                raise LibraryError("Файла немає в бібліотеці", 404)
             m["name"] = name
             self._save(m)
         self.on_change()
@@ -155,7 +155,7 @@ class Library:
     def delete(self, fid: str) -> None:
         with self._lock:
             if fid not in self._items:
-                raise LibraryError("Файла нет в библиотеке", 404)
+                raise LibraryError("Файла немає в бібліотеці", 404)
             del self._items[fid]
         shutil.rmtree(self.root / fid, ignore_errors=True)
         self.on_change()

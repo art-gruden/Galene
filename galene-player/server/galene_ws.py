@@ -57,7 +57,7 @@ def _admin_api(method: str, path: str, body=None):
             return (json.loads(payload) if payload else None), r.headers
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise GaleneError("Galène отклонила админ-логин (GALENE_ADMIN_USER/GALENE_ADMIN_PASSWORD)", 401) from None
+            raise GaleneError("Galène відхилила адмін-логін (GALENE_ADMIN_USER/GALENE_ADMIN_PASSWORD)", 401) from None
         raise GaleneError((e.read().decode("utf-8", "replace").strip()[:200] or e.reason), e.code) from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise GaleneError(f"Galène недоступна: {e}") from None
@@ -71,13 +71,13 @@ def list_rooms() -> list[str]:
 
 
 def create_token(group: str, username: str, hours: int = 24) -> str:
-    """Токен входа для сервера-плеера: права «показ звука» без пароля."""
+    """Токен входу для сервера-плеєра: права «показ звуку» без пароля."""
     exp = (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = {"username": username, "permissions": ["present", "message"], "expires": exp}
     _, hdrs = _admin_api("POST", f"/.groups/{urllib.parse.quote(group)}/.tokens/", body)
     token = (hdrs.get("Location") or "").rstrip("/").rsplit("/", 1)[-1]
     if not token:
-        raise GaleneError("Galène не вернула токен входа")
+        raise GaleneError("Galène не повернула токен входу")
     return token
 
 
@@ -123,7 +123,7 @@ class GaleneSession:
             self.ws = await connect(url, ssl=_ctx() if url.startswith("wss://") else None, open_timeout=timeout,
                                     max_size=2 ** 22, ping_interval=None, close_timeout=2)
         except Exception as e:  # noqa: BLE001
-            raise GaleneError(f"Не удалось подключиться к Galène (WebSocket {url}): {e}") from None
+            raise GaleneError(f"Не вдалося підключитися до Galène (WebSocket {url}): {e}") from None
         self._hand_fut = loop.create_future()
         self._join_fut = loop.create_future()
         self._reader = asyncio.ensure_future(self._read_loop())
@@ -132,7 +132,7 @@ class GaleneSession:
             await asyncio.wait_for(self._hand_fut, timeout)
         except asyncio.TimeoutError:
             await self.close()
-            raise GaleneError("Galène не ответила на handshake") from None
+            raise GaleneError("Galène не відповіла на handshake") from None
         msg = {"type": "join", "kind": "join", "group": group}
         if token:
             msg["token"] = token
@@ -143,7 +143,7 @@ class GaleneSession:
             await asyncio.wait_for(self._join_fut, timeout)
         except asyncio.TimeoutError:
             await self.close()
-            raise GaleneError("Galène не ответила на вход в комнату") from None
+            raise GaleneError("Galène не відповіла на вхід у кімнату") from None
         except GaleneError:
             await self.close()
             raise
@@ -151,11 +151,11 @@ class GaleneSession:
 
     async def _send(self, m: dict):
         if self.ws is None or self.closed:
-            raise GaleneError("соединение с Galène закрыто")
+            raise GaleneError("з'єднання з Galène закрито")
         await self.ws.send(json.dumps(m))
 
     async def _read_loop(self):
-        reason = "соединение закрыто"
+        reason = "з'єднання закрито"
         try:
             async for raw in self.ws:
                 try:
@@ -182,7 +182,7 @@ class GaleneSession:
                 if ok:
                     self._hand_fut.set_result(True)
                 else:
-                    self._hand_fut.set_exception(GaleneError(f"Galène не поддерживает протокол версии 2 ({v})"))
+                    self._hand_fut.set_exception(GaleneError(f"Galène не підтримує протокол версії 2 ({v})"))
         elif t == "joined":
             k = m.get("kind")
             if k == "join":
@@ -195,9 +195,9 @@ class GaleneSession:
                 self.permissions = m.get("permissions") or []
             elif k == "fail":
                 if self._join_fut and not self._join_fut.done():
-                    self._join_fut.set_exception(GaleneError(m.get("value") or m.get("error") or "вход в комнату не удался", 403))
+                    self._join_fut.set_exception(GaleneError(m.get("value") or m.get("error") or "вхід у кімнату не вдався", 403))
             elif k == "leave":
-                await self._finish("Galène вывела из комнаты")
+                await self._finish("Galène вивела з кімнати")
         elif t == "user":
             if m.get("kind") == "delete":
                 self.users.pop(m.get("id"), None)
@@ -209,10 +209,10 @@ class GaleneSession:
         elif t == "ice" and m.get("id") == self.up_id:
             await self._add_ice(m.get("candidate"))
         elif t in ("abort", "close") and m.get("id") == self.up_id:
-            self._log("warn", "Galène закрыла поток плеера")
-            await self._finish("Galène закрыла поток")
+            self._log("warn", "Galène закрила потік плеєра")
+            await self._finish("Galène закрила потік")
         elif t == "renegotiate" and m.get("id") == self.up_id:
-            await self._finish("Galène запросила пересогласование (ICE)")
+            await self._finish("Galène запросила переузгодження (ICE)")
         elif t == "usermessage" and m.get("kind") in ("error", "warning"):
             self._log("warn", f"Galène: {m.get('value')}")
         elif t == "offer":                       # входящие потоки нам не нужны
@@ -249,7 +249,7 @@ class GaleneSession:
 
     async def publish(self, track, label: str = "video", timeout: float = 25):
         if "present" not in self.permissions:
-            raise GaleneError("у плеера нет права «present» в этой комнате (нужна роль «Участник» или токен с present)", 403)
+            raise GaleneError("у плеєра немає права «present» у цій кімнаті (потрібна роль «Учасник» або токен із present)", 403)
         loop = asyncio.get_running_loop()
         pc = RTCPeerConnection(RTCConfiguration(iceServers=self._ice_servers()))
         self.pc = pc
@@ -267,9 +267,9 @@ class GaleneSession:
                 state_fut.set_result(True)
             elif s in ("failed", "closed") and not self.closed:
                 if not state_fut.done():
-                    state_fut.set_exception(GaleneError("не удалось установить медиасоединение (ICE)"))
+                    state_fut.set_exception(GaleneError("не вдалося встановити медіаз'єднання (ICE)"))
                 else:
-                    await self._finish("медиасоединение потеряно")
+                    await self._finish("медіаз'єднання втрачено")
 
         await pc.setLocalDescription(await pc.createOffer())
         await self._send({"type": "offer", "source": self.id, "username": self.username, "kind": "", "id": self.up_id,
@@ -283,7 +283,7 @@ class GaleneSession:
             await asyncio.wait_for(state_fut, timeout)
         except asyncio.TimeoutError:
             await self.close()
-            raise GaleneError("Galène не ответила на публикацию звука (таймаут)") from None
+            raise GaleneError("Galène не відповіла на публікацію звуку (тайм-аут)") from None
         except Exception:
             await self.close()
             raise
@@ -306,7 +306,7 @@ class GaleneSession:
         return self.pc is not None and self.pc.connectionState == "connected" and not self.closed
 
     async def stats(self) -> dict:
-        """RTT и потери по данным RTCP-отчётов получателя (Galène)."""
+        """RTT і втрати за даними RTCP-звітів отримувача (Galène)."""
         if not self.publishing:
             return {}
         try:
@@ -339,7 +339,7 @@ class GaleneSession:
         self.closed = True
         for fut in (self._hand_fut, self._join_fut, self._answer_fut):
             if fut and not fut.done():
-                fut.set_exception(GaleneError("соединение закрыто"))
+                fut.set_exception(GaleneError("з'єднання закрито"))
         pc, self.pc = self.pc, None
         if pc is not None:
             try:

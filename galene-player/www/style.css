@@ -130,7 +130,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   .playlist .btns { grid-column: 2 / 4; }
 }
 
-/* --- качество связи --- */
+/* --- якість зв'язку --- */
 :root { --q-good: #1a8f4c; --q-fair: #c98600; --q-poor: #c62828; --q-unknown: #8a8fa6; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --q-good: #4cd08a; --q-fair: #f0b04a; --q-poor: #ff6b6b; --q-unknown: #7c819b; } }
 :root[data-theme="dark"] { --q-good: #4cd08a; --q-fair: #f0b04a; --q-poor: #ff6b6b; --q-unknown: #7c819b; }
@@ -148,7 +148,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .q-table th:nth-child(n+2):nth-child(-n+6) { text-align: right; }
 
 
-/* === сервер-плеер (v2) === */
+/* === сервер-плеєр (v2) === */
 .grow { flex: 1 1 auto; }
 .btn-file { display: inline-block; font: inherit; color: var(--fg); background: var(--btn); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
 .btn-file:hover { background: var(--btn-hover); }

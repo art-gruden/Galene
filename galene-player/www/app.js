@@ -1,5 +1,5 @@
-// Galène · сервер-плеер: страница только управляет. Файлы хранятся и играют на сервере (galene-player.service),
-// состояние приходит по SSE (api/events), команды уходят обычными запросами.
+// Galène · сервер-плеєр: сторінка лише керує. Файли зберігаються та грають на сервері (galene-player.service),
+// стан надходить через SSE (api/events), команди йдуть звичайними запитами.
 import { SonogramView, formatTime, parseTime } from './sonogram-view.js';
 
 const $ = (id) => document.getElementById(id);
@@ -7,9 +7,9 @@ const S = {
   info: {}, channels: {}, library: [], lib: new Map(), schedules: [], rooms: [],
   cur: localStorage.getItem('gp.room') || '', recvAt: 0, online: false,
 };
-const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
 
-// ---------------------------------------------------------------- утилиты
+// ---------------------------------------------------------------- допоміжне
 function toast(text, err = false) {
   const t = $('toast'); t.textContent = text; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
   clearTimeout(toast.tm); toast.tm = setTimeout(() => { t.hidden = true; }, err ? 6000 : 2500);
@@ -19,7 +19,7 @@ async function api(method, path, body, { raw = false } = {}) {
   if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
   if (raw) return r;
-  let data = null; try { data = await r.json(); } catch (e) { /* пусто */ }
+  let data = null; try { data = await r.json(); } catch (e) { /* порожньо */ }
   if (!r.ok) throw new Error((data && (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail))) || `HTTP ${r.status}`);
   return data;
 }
@@ -34,7 +34,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 const btn = (text, title, onclick, cls = '') => el('button', { type: 'button', title, class: cls, onclick, text });
 const cur = () => S.channels[S.cur];
-const nameOf = (fid) => (S.lib.get(fid) || {}).name || '(файл удалён)';
+const nameOf = (fid) => (S.lib.get(fid) || {}).name || '(файл видалено)';
 const durOf = (fid) => (S.lib.get(fid) || {}).duration || 0;
 
 function log(entry) {
@@ -46,13 +46,13 @@ function log(entry) {
   box.scrollTop = box.scrollHeight;
 }
 
-// ---------------------------------------------------------------- события сервера
+// ---------------------------------------------------------------- події сервера
 function connect() {
   const es = new EventSource('api/events');
-  es.onopen = () => { S.online = true; $('svc-badge').textContent = 'сервис на связи'; $('svc-badge').className = 'badge on'; };
+  es.onopen = () => { S.online = true; $('svc-badge').textContent = 'сервіс на зв\'язку'; $('svc-badge').className = 'badge on'; };
   es.onerror = () => {
     S.online = false; $('svc-badge').className = 'badge err';
-    $('svc-badge').textContent = es.readyState === EventSource.CLOSED ? 'нет доступа — обновите страницу' : 'нет связи, переподключаюсь…';
+    $('svc-badge').textContent = es.readyState === EventSource.CLOSED ? 'немає доступу — оновіть сторінку' : 'немає зв\'язку, перепідключаюся…';
   };
   const on = (name, fn) => es.addEventListener(name, (e) => { try { fn(JSON.parse(e.data)); } catch (err) { console.error(name, err); } });
   on('info', (d) => { S.info = d; renderInfo(); });
@@ -66,13 +66,13 @@ function connect() {
 // ---------------------------------------------------------------- шапка
 function renderInfo() {
   const n = S.library.length;
-  $('disk').textContent = n ? `${n} файл(ов) · ${fmtBytes(S.info.library_bytes || 0)}` : '';
-  $('sch-tz').textContent = `Время заданий — ${S.info.tz || 'по серверу'}. Сервис должен работать в это время: пропущенные запуски (простой дольше 2 минут) не выполняются задним числом.`;
+  $('disk').textContent = n ? `${n} файл(ів) · ${fmtBytes(S.info.library_bytes || 0)}` : '';
+  $('sch-tz').textContent = `Час завдань — ${S.info.tz || 'за сервером'}. Сервіс має працювати в цей час: пропущені запуски (простій довше 2 хвилин) не виконуються заднім числом.`;
   document.querySelectorAll('.tzname').forEach((e) => { e.textContent = S.info.tz || ''; });
   $('add-rec').hidden = !S.info.recordings;
 }
 
-// ---------------------------------------------------------------- каналы
+// ---------------------------------------------------------------- канали
 function renderChannels(libOnly = false) {
   const rooms = Object.keys(S.channels);
   if (!libOnly) {
@@ -96,23 +96,23 @@ function renderChannels(libOnly = false) {
   renderPlaylist(ch);
 }
 
-const CONN = { disconnected: ['не в комнате', ''], connecting: ['подключаюсь…', 'warn'], joined: ['в комнате (без звука)', 'on'], publishing: ['в комнате, звук идёт', 'on'], error: ['ошибка входа', 'err'] };
+const CONN = { disconnected: ['не в кімнаті', ''], connecting: ['підключаюся…', 'warn'], joined: ['у кімнаті (без звуку)', 'on'], publishing: ['у кімнаті, звук іде', 'on'], error: ['помилка входу', 'err'] };
 function renderChannelInfo(ch) {
   const [text, cls] = CONN[ch.conn] || ['', ''];
   $('ch-badge').textContent = text; $('ch-badge').className = 'badge ' + cls;
-  $('ch-users').textContent = ch.conn === 'publishing' || ch.conn === 'joined' ? `слушателей: ${ch.users}` : '';
-  $('ch-quality').textContent = ch.rtt_ms != null ? `RTT ${ch.rtt_ms} мс · потери ${ch.loss_pct ?? 0} %` : '';
+  $('ch-users').textContent = ch.conn === 'publishing' || ch.conn === 'joined' ? `слухачів: ${ch.users}` : '';
+  $('ch-quality').textContent = ch.rtt_ms != null ? `RTT ${ch.rtt_ms} мс · втрати ${ch.loss_pct ?? 0} %` : '';
   const err = $('ch-error'); err.hidden = !ch.error; err.textContent = ch.error || '';
   const form = $('ch-form');
   if (document.activeElement !== $('ch-user') && form.dataset.room !== ch.room) { $('ch-user').value = ch.username || ''; form.dataset.room = ch.room; $('ch-pass').value = ''; }
-  $('ch-pass-hint').textContent = ch.has_password ? '(задан)' : '(не задан)';
-  $('ch-auth-note').textContent = ch.has_password ? 'Сервер входит в комнату с этим именем и паролем.'
-    : S.info.galene_admin ? 'Пароль не нужен: сервер входит по токену, который сам создаёт через админ-доступ Galène.'
-      : 'Укажите пароль пользователя комнаты с правом «Участник» (или задайте GALENE_ADMIN_PASSWORD в /etc/galene-player.env, тогда пароль не нужен).';
-  if (ch.error && !$('ch-settings').open && /парол|админ/i.test(ch.error)) $('ch-settings').open = true;
+  $('ch-pass-hint').textContent = ch.has_password ? '(задано)' : '(не задано)';
+  $('ch-auth-note').textContent = ch.has_password ? 'Сервер входить у кімнату з цим іменем і паролем.'
+    : S.info.galene_admin ? 'Пароль не потрібен: сервер входить за токеном, який сам створює через адмін-доступ Galène.'
+      : 'Вкажіть пароль користувача кімнати з правом «Учасник» (або задайте GALENE_ADMIN_PASSWORD у /etc/galene-player.env, тоді пароль не потрібен).';
+  if (ch.error && !$('ch-settings').open && /парол|адмін/i.test(ch.error)) $('ch-settings').open = true;
 }
 
-// ---------------------------------------------------------------- «в эфире»
+// ---------------------------------------------------------------- «в ефірі»
 const sono = new SonogramView($('sono'), {
   onSeek: guard((t) => cmd('seek', { position: t })),
   onRange: guard((a, b) => setItemRange(a, b)),
@@ -136,8 +136,8 @@ async function updateSono(ch) {
   const key = it && m ? `${ch.room}|${it.uid}|${it.start}|${it.end}|${m.spec}|${m.duration}` : '';
   if (key === sonoKey) return;
   sonoKey = key;
-  if (!it || !m) { sono.setItem({ duration: 0, image: null, status: it ? 'файл удалён из библиотеки' : 'плейлист пуст' }); return; }
-  const status = m.spec === 'ready' ? '' : m.spec === 'failed' ? 'сонограмму построить не удалось' : 'сонограмма строится на сервере…';
+  if (!it || !m) { sono.setItem({ duration: 0, image: null, status: it ? 'файл видалено з бібліотеки' : 'плейлист порожній' }); return; }
+  const status = m.spec === 'ready' ? '' : m.spec === 'failed' ? 'сонограму побудувати не вдалося' : 'сонограма будується на сервері…';
   sono.setItem({ duration: m.duration, image: images.get(m.id) || null, start: it.start || 0, end: it.end ?? m.duration, status });
   if (m.spec === 'ready' && !images.has(m.id)) {
     const bmp = await specImage(m.id).catch(() => null);
@@ -154,9 +154,9 @@ function posNow(ch) {
 
 function renderNow(ch) {
   const it = curItem(ch); const m = it && S.lib.get(it.file);
-  $('now-title').textContent = it ? `${nameOf(it.file)}  ·  ${ch.index + 1} из ${ch.playlist.length}` : 'плейлист пуст';
+  $('now-title').textContent = it ? `${nameOf(it.file)}  ·  ${ch.index + 1} з ${ch.playlist.length}` : 'плейлист порожній';
   const b = $('now-badge');
-  b.textContent = ch.status === 'playing' ? 'играет' : ch.status === 'paused' ? 'пауза' : ch.finished ? 'плейлист закончился' : 'остановлено';
+  b.textContent = ch.status === 'playing' ? 'грає' : ch.status === 'paused' ? 'пауза' : ch.finished ? 'плейлист завершився' : 'зупинено';
   b.className = 'badge ' + (ch.status === 'playing' ? 'on' : ch.status === 'paused' ? 'warn' : '');
   $('b-play').textContent = ch.status === 'playing' ? '⏸' : '▶';
   for (const id of ['b-play', 'b-stop', 'b-prev', 'b-next']) $(id).disabled = !it || !m;
@@ -204,8 +204,8 @@ async function setItemRange(start, end) {
 $('r-apply').addEventListener('click', guard(async () => {
   const a = parseTime($('r-start').value); const b = parseTime($('r-end').value);
   $('r-start').classList.toggle('bad', Number.isNaN(a)); $('r-end').classList.toggle('bad', Number.isNaN(b));
-  if (Number.isNaN(a) || Number.isNaN(b)) return toast('Время вида 90, 1:30 или 1:02:03.5', true);
-  if (b != null && b <= (a || 0)) return toast('Конец фрагмента должен быть больше начала', true);
+  if (Number.isNaN(a) || Number.isNaN(b)) return toast('Час у вигляді 90, 1:30 або 1:02:03.5', true);
+  if (b != null && b <= (a || 0)) return toast('Кінець фрагмента має бути більшим за початок', true);
   await setItemRange(a || 0, b);
 }));
 $('r-reset').addEventListener('click', guard(() => setItemRange(0, null)));
@@ -222,15 +222,15 @@ function renderPlaylist(ch) {
   ul.dataset.sig = sig;
   ul.replaceChildren(...ch.playlist.map((it, n) => {
     const m = S.lib.get(it.file);
-    const range = it.start || it.end ? ` ${formatTime(it.start || 0, false)}–${it.end ? formatTime(it.end, false) : 'конец'}` : '';
+    const range = it.start || it.end ? ` ${formatTime(it.start || 0, false)}–${it.end ? formatTime(it.end, false) : 'кінець'}` : '';
     const li = el('li', { class: n === ch.index ? `cur${ch.status === 'paused' ? ' paused' : ''}` : '', onclick: guard(() => cmd('play', { index: n })) },
       el('span', { class: 'num', 'data-n': String(n + 1) }),
       el('span', { class: 'name' }, nameOf(it.file), el('small', { text: range })),
       el('span', { class: 'dur', text: m ? fmtDur((it.end || m.duration) - (it.start || 0)) : '' }),
       el('span', { class: 'btns' },
-        btn('▲', 'Выше', (e) => { e.stopPropagation(); move(n, -1); }),
-        btn('▼', 'Ниже', (e) => { e.stopPropagation(); move(n, 1); }),
-        btn('✕', 'Убрать из плейлиста', (e) => { e.stopPropagation(); removeAt(n); })));
+        btn('▲', 'Вище', (e) => { e.stopPropagation(); move(n, -1); }),
+        btn('▼', 'Нижче', (e) => { e.stopPropagation(); move(n, 1); }),
+        btn('✕', 'Прибрати з плейлиста', (e) => { e.stopPropagation(); removeAt(n); })));
     return li;
   }));
 }
@@ -239,15 +239,15 @@ const move = guard(async (n, d) => {
   [a[n], a[k]] = [a[k], a[n]]; await putPlaylist(a);
 });
 const removeAt = guard(async (n) => { const ch = cur(); await putPlaylist(ch.playlist.filter((_, i) => i !== n)); });
-$('pl-clear').addEventListener('click', guard(async () => { if (confirm('Очистить плейлист? Текущее воспроизведение остановится.')) { await cmd('stop'); await putPlaylist([]); } }));
+$('pl-clear').addEventListener('click', guard(async () => { if (confirm('Очистити плейлист? Поточне відтворення зупиниться.')) { await cmd('stop'); await putPlaylist([]); } }));
 
 const addToPlaylist = guard(async (fid, { play = false } = {}) => {
-  if (!cur()) return toast('Сначала добавьте комнату', true);
+  if (!cur()) return toast('Спочатку додайте кімнату', true);
   await api('POST', `api/playlist/${S.cur}/append`, { items: [{ file: fid, start: 0, end: null }], play });
-  if (!play) toast(`«${nameOf(fid)}» добавлен в плейлист`);
+  if (!play) toast(`«${nameOf(fid)}» додано в плейлист`);
 });
 
-// ---------------------------------------------------------------- комнаты
+// ---------------------------------------------------------------- кімнати
 $('ch-select').addEventListener('change', () => { S.cur = $('ch-select').value; localStorage.setItem('gp.room', S.cur); sonoKey = ''; renderChannels(); });
 $('ch-add').addEventListener('click', guard(async () => {
   $('room-msg').textContent = ''; $('room-name').value = '';
@@ -255,7 +255,7 @@ $('ch-add').addEventListener('click', guard(async () => {
   $('dlg-room').showModal();
   try { S.rooms = await api('GET', 'api/rooms'); } catch (e) { S.rooms = []; }
   $('room-list').replaceChildren(...S.rooms.map((r) => el('option', { value: r })));
-  $('room-note').textContent = S.rooms.length ? `Комнаты на сервере Galène: ${S.rooms.join(', ')}` : 'Список комнат недоступен (нет админ-доступа Galène): введите имя комнаты.';
+  $('room-note').textContent = S.rooms.length ? `Кімнати на сервері Galène: ${S.rooms.join(', ')}` : 'Список кімнат недоступний (немає адмін-доступу Galène): введіть назву кімнати.';
 }));
 $('room-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -267,17 +267,17 @@ $('room-form').addEventListener('submit', async (e) => {
 });
 $('ch-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const body = { room: S.cur, username: $('ch-user').value.trim() || 'Плеер' };
+  const body = { room: S.cur, username: $('ch-user').value.trim() || 'Плеєр' };
   if ($('ch-pass').value) body.password = $('ch-pass').value;
-  try { await api('POST', 'api/channels', body); $('ch-pass').value = ''; $('ch-save-msg').textContent = 'сохранено'; $('ch-save-msg').className = 'msg ok'; setTimeout(() => { $('ch-save-msg').textContent = ''; }, 2000); } catch (err) { $('ch-save-msg').textContent = err.message; $('ch-save-msg').className = 'msg err'; }
+  try { await api('POST', 'api/channels', body); $('ch-pass').value = ''; $('ch-save-msg').textContent = 'збережено'; $('ch-save-msg').className = 'msg ok'; setTimeout(() => { $('ch-save-msg').textContent = ''; }, 2000); } catch (err) { $('ch-save-msg').textContent = err.message; $('ch-save-msg').className = 'msg err'; }
 });
 $('ch-leave').addEventListener('click', guard(() => cmd('leave')));
 $('ch-del').addEventListener('click', guard(async () => {
-  if (!confirm(`Удалить канал «${S.cur}»? Плейлист будет потерян, воспроизведение остановится.`)) return;
+  if (!confirm(`Видалити канал «${S.cur}»? Плейлист буде втрачено, відтворення зупиниться.`)) return;
   await api('DELETE', `api/channels/${S.cur}`);
 }));
 
-// ---------------------------------------------------------------- библиотека
+// ---------------------------------------------------------------- бібліотека
 let previewAudio = null; let previewId = '';
 function preview(fid) {
   if (previewAudio) { previewAudio.pause(); previewAudio = null; }
@@ -285,7 +285,7 @@ function preview(fid) {
   previewId = fid;
   previewAudio = new Audio(`api/library/${fid}/audio`);
   previewAudio.addEventListener('ended', () => { previewId = ''; renderLibrary(); });
-  previewAudio.addEventListener('error', () => { previewId = ''; renderLibrary(); toast('Браузер не смог воспроизвести этот файл для прослушивания (на сервере он играет нормально)', true); });
+  previewAudio.addEventListener('error', () => { previewId = ''; renderLibrary(); toast('Браузер не зміг відтворити цей файл для прослуховування (на сервері він грає нормально)', true); });
   previewAudio.play().catch(() => {});
   renderLibrary();
 }
@@ -294,17 +294,17 @@ function renderLibrary() {
   $('lib-count').textContent = S.library.length ? `(${S.library.length})` : '';
   $('lib-empty').hidden = S.library.length > 0 || $('uploads').childElementCount > 0;
   ul.replaceChildren(...S.library.map((m) => {
-    const specTxt = { ready: 'сонограмма готова', building: 'сонограмма строится…', pending: 'сонограмма в очереди', failed: 'сонограмму построить не удалось' }[m.spec] || '';
+    const specTxt = { ready: 'сонограма готова', building: 'сонограма будується…', pending: 'сонограма в черзі', failed: 'сонограму побудувати не вдалося' }[m.spec] || '';
     return el('li', {},
       el('span', { class: 'name', title: m.name }, el('span', { class: `spec-dot ${m.spec}`, title: specTxt }), m.name),
       el('span', { class: 'meta', text: `${fmtDur(m.duration)} · ${fmtBytes(m.size)}` }),
       el('span', { class: 'btns' },
-        btn('▶', 'Играть сейчас в выбранной комнате', () => addToPlaylist(m.id, { play: true })),
-        btn('＋', 'Добавить в плейлист', () => addToPlaylist(m.id)),
-        btn(previewId === m.id ? '■' : '🎧', 'Прослушать у себя (не в комнату)', () => preview(m.id)),
-        btn('⏰', 'Запланировать', () => openSchedule(null, m.id)),
-        btn('✎', 'Переименовать', guard(async () => { const n = prompt('Новое имя', m.name); if (n && n.trim()) await api('PATCH', `api/library/${m.id}`, { name: n.trim() }); })),
-        btn('🗑', 'Удалить с сервера', guard(async () => { if (confirm(`Удалить «${m.name}» с сервера?`)) { await api('DELETE', `api/library/${m.id}`); images.delete(m.id); } }))));
+        btn('▶', 'Грати зараз у вибраній кімнаті', () => addToPlaylist(m.id, { play: true })),
+        btn('＋', 'Додати в плейлист', () => addToPlaylist(m.id)),
+        btn(previewId === m.id ? '■' : '🎧', 'Прослухати в себе (не в кімнату)', () => preview(m.id)),
+        btn('⏰', 'Запланувати', () => openSchedule(null, m.id)),
+        btn('✎', 'Перейменувати', guard(async () => { const n = prompt('Нова назва', m.name); if (n && n.trim()) await api('PATCH', `api/library/${m.id}`, { name: n.trim() }); })),
+        btn('🗑', 'Видалити з сервера', guard(async () => { if (confirm(`Видалити «${m.name}» з сервера?`)) { await api('DELETE', `api/library/${m.id}`); images.delete(m.id); } }))));
   }));
 }
 
@@ -313,8 +313,8 @@ let uploading = false;
 function enqueueUploads(files) {
   for (const f of files) {
     const bar = el('progress', { max: '100', value: '0' });
-    const state = el('small', { text: 'в очереди' });
-    const li = el('li', {}, el('span', { class: 'name' }, f.name, state), bar, btn('✕', 'Отменить', () => { li.cancel && li.cancel(); li.remove(); renderLibrary(); }));
+    const state = el('small', { text: 'у черзі' });
+    const li = el('li', {}, el('span', { class: 'name' }, f.name, state), bar, btn('✕', 'Скасувати', () => { li.cancel && li.cancel(); li.remove(); renderLibrary(); }));
     $('uploads').append(li); uploadQueue.push({ f, li, bar, state });
   }
   renderLibrary(); pumpUploads();
@@ -331,18 +331,18 @@ function pumpUploads() {
   xhr.open('POST', `api/library?name=${encodeURIComponent(f.name)}`);
   xhr.setRequestHeader('X-Requested-With', 'player-ui');
   xhr.upload.onprogress = (e) => { if (e.lengthComputable) { bar.value = (e.loaded / e.total) * 100; state.textContent = `${Math.round((e.loaded / e.total) * 100)} %`; } };
-  xhr.upload.onload = () => { state.textContent = 'сервер проверяет файл…'; };
+  xhr.upload.onload = () => { state.textContent = 'сервер перевіряє файл…'; };
   xhr.onload = () => {
     uploading = false;
-    if (xhr.status === 200) { li.remove(); toast(`«${f.name}» загружен`); }
+    if (xhr.status === 200) { li.remove(); toast(`«${f.name}» завантажено`); }
     else {
-      let msg = `HTTP ${xhr.status}`; try { msg = JSON.parse(xhr.responseText).detail || msg; } catch (e) { /* нет */ }
-      if (xhr.status === 413) msg = 'файл слишком большой (лимит nginx client_max_body_size или MAX_UPLOAD_MB)';
-      state.textContent = `ошибка: ${msg}`; state.style.color = 'var(--err)'; bar.remove();
+      let msg = `HTTP ${xhr.status}`; try { msg = JSON.parse(xhr.responseText).detail || msg; } catch (e) { /* немає */ }
+      if (xhr.status === 413) msg = 'файл завеликий (ліміт nginx client_max_body_size або MAX_UPLOAD_MB)';
+      state.textContent = `помилка: ${msg}`; state.style.color = 'var(--err)'; bar.remove();
     }
     renderLibrary(); pumpUploads();
   };
-  xhr.onerror = () => { uploading = false; state.textContent = 'ошибка сети'; state.style.color = 'var(--err)'; bar.remove(); pumpUploads(); };
+  xhr.onerror = () => { uploading = false; state.textContent = 'помилка мережі'; state.style.color = 'var(--err)'; bar.remove(); pumpUploads(); };
   xhr.onabort = () => { uploading = false; pumpUploads(); };
   xhr.send(f);
 }
@@ -354,34 +354,34 @@ $('drop').addEventListener('drop', (e) => { $('drop').classList.remove('over'); 
 
 $('add-url').addEventListener('click', () => { $('url-msg').textContent = ''; $('url-val').value = ''; $('dlg-url').showModal(); });
 $('url-form').addEventListener('submit', async (e) => {
-  e.preventDefault(); $('url-msg').textContent = 'скачиваю…'; $('url-msg').className = 'msg';
-  try { await api('POST', 'api/library/import', { url: $('url-val').value.trim() }); $('dlg-url').close(); toast('Файл добавлен в библиотеку'); } catch (err) { $('url-msg').textContent = err.message; $('url-msg').className = 'msg err'; }
+  e.preventDefault(); $('url-msg').textContent = 'завантажую…'; $('url-msg').className = 'msg';
+  try { await api('POST', 'api/library/import', { url: $('url-val').value.trim() }); $('dlg-url').close(); toast('Файл додано до бібліотеки'); } catch (err) { $('url-msg').textContent = err.message; $('url-msg').className = 'msg err'; }
 });
 $('add-rec').addEventListener('click', guard(async () => {
-  $('rec-list').replaceChildren(el('span', { class: 'muted', text: 'загружаю…' })); $('dlg-rec').showModal();
+  $('rec-list').replaceChildren(el('span', { class: 'muted', text: 'завантажую…' })); $('dlg-rec').showModal();
   const d = await api('GET', 'api/recordings');
-  if (!d.sessions.length) { $('rec-list').replaceChildren(el('span', { class: 'muted', text: 'Готовых записей пока нет.' })); return; }
+  if (!d.sessions.length) { $('rec-list').replaceChildren(el('span', { class: 'muted', text: 'Готових записів поки немає.' })); return; }
   const imp = guard(async (t, s, b) => {
     b.disabled = true; b.textContent = '…';
-    try { await api('POST', 'api/library/import', { recording: t.url, name: `${s.title} · ${t.mixed ? 'Общая запись' : t.name}.ogg` }); b.textContent = '✓'; } catch (e) { b.disabled = false; b.textContent = '＋'; throw e; }
+    try { await api('POST', 'api/library/import', { recording: t.url, name: `${s.title} · ${t.mixed ? 'Загальний запис' : t.name}.ogg` }); b.textContent = '✓'; } catch (e) { b.disabled = false; b.textContent = '＋'; throw e; }
   });
   $('rec-list').replaceChildren(...d.sessions.map((s) => {
     const ul = el('ul', {});
-    const rows = s.tracks.map((t) => { const b = el('button', { type: 'button', text: '＋' }); b.addEventListener('click', () => imp(t, s, b)); ul.append(el('li', {}, el('span', {}, t.mixed ? 'Общая запись' : t.name, el('small', { text: fmtDur(t.duration) })), b)); return b; });
-    const all = el('button', { type: 'button', text: 'Добавить всё' }); all.addEventListener('click', () => rows.forEach((b) => b.click()));
+    const rows = s.tracks.map((t) => { const b = el('button', { type: 'button', text: '＋' }); b.addEventListener('click', () => imp(t, s, b)); ul.append(el('li', {}, el('span', {}, t.mixed ? 'Загальний запис' : t.name, el('small', { text: fmtDur(t.duration) })), b)); return b; });
+    const all = el('button', { type: 'button', text: 'Додати все' }); all.addEventListener('click', () => rows.forEach((b) => b.click()));
     return el('div', { class: 'srv-sess' }, el('header', {}, el('span', { text: `${s.title} · ${s.group}` }), all), ul);
   }));
 }));
 
-// ---------------------------------------------------------------- расписание
+// ---------------------------------------------------------------- розклад
 function recText(s) {
-  if (s.recurrence === 'once') return `${s.date.split('-').reverse().join('.')} в ${s.time}`;
-  if (s.recurrence === 'daily') return `каждый день в ${s.time}`;
-  return `${s.weekdays.map((d) => WEEKDAYS[d]).join(', ')} в ${s.time}`;
+  if (s.recurrence === 'once') return `${s.date.split('-').reverse().join('.')} о ${s.time}`;
+  if (s.recurrence === 'daily') return `щодня о ${s.time}`;
+  return `${s.weekdays.map((d) => WEEKDAYS[d]).join(', ')} о ${s.time}`;
 }
 function nextText(s) {
-  if (!s.enabled) return 'выключено';
-  if (!s.next_run) return s.recurrence === 'once' ? 'выполнено' : '—';
+  if (!s.enabled) return 'вимкнено';
+  if (!s.next_run) return s.recurrence === 'once' ? 'виконано' : '—';
   const m = s.next_run.match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)/);
   return m ? `${m[3]}.${m[2]} ${m[4]}` : s.next_run;
 }
@@ -389,18 +389,18 @@ function renderSchedules() {
   $('sch-count').textContent = S.schedules.length ? `(${S.schedules.length})` : '';
   $('sch-table').hidden = !S.schedules.length; $('sch-empty').hidden = S.schedules.length > 0;
   $('sch-body').replaceChildren(...S.schedules.map((s) => {
-    const en = el('input', { type: 'checkbox', title: 'Включить / выключить' }); en.checked = s.enabled;
+    const en = el('input', { type: 'checkbox', title: 'Увімкнути / вимкнути' }); en.checked = s.enabled;
     en.addEventListener('change', guard(async () => { await api('PUT', `api/schedules/${s.id}`, { ...s, enabled: en.checked }); }));
     const res = s.last_result ? `${s.last_run ? new Date(s.last_run).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ': ' : ''}${s.last_result}` : '—';
     return el('tr', {},
       el('td', {}, en), el('td', { text: s.name }), el('td', { text: s.room }),
       el('td', { text: s.items.map((i) => nameOf(i.file)).join(' → ') }),
       el('td', { text: recText(s) }), el('td', { text: nextText(s) }),
-      el('td', { class: 'res' + (/^(пропущено|ошибка)/.test(s.last_result) ? ' bad' : ''), text: res }),
+      el('td', { class: 'res' + (/^(пропущено|помилка)/.test(s.last_result) ? ' bad' : ''), text: res }),
       el('td', { class: 'act' },
-        btn('▶', 'Запустить сейчас', guard(async () => { const r = await api('POST', `api/schedules/${s.id}/run`); toast(`Задание: ${r.result}`); })),
-        btn('✎', 'Изменить', () => openSchedule(s)),
-        btn('🗑', 'Удалить', guard(async () => { if (confirm(`Удалить задание «${s.name}»?`)) await api('DELETE', `api/schedules/${s.id}`); }))));
+        btn('▶', 'Запустити зараз', guard(async () => { const r = await api('POST', `api/schedules/${s.id}/run`); toast(`Завдання: ${r.result}`); })),
+        btn('✎', 'Змінити', () => openSchedule(s)),
+        btn('🗑', 'Видалити', guard(async () => { if (confirm(`Видалити завдання «${s.name}»?`)) await api('DELETE', `api/schedules/${s.id}`); }))));
   }));
 }
 
@@ -410,13 +410,13 @@ function fillWeekdays(sel = []) {
 }
 function renderSchItems() {
   $('s-items').replaceChildren(...schItems.map((it, n) => {
-    const a = el('input', { type: 'text', placeholder: 'с 0:00', value: it.start ? formatTime(it.start) : '', 'aria-label': 'Начало' });
-    const b = el('input', { type: 'text', placeholder: 'до конца', value: it.end ? formatTime(it.end) : '', 'aria-label': 'Конец' });
+    const a = el('input', { type: 'text', placeholder: 'з 0:00', value: it.start ? formatTime(it.start) : '', 'aria-label': 'Початок' });
+    const b = el('input', { type: 'text', placeholder: 'до кінця', value: it.end ? formatTime(it.end) : '', 'aria-label': 'Кінець' });
     a.addEventListener('change', () => { const v = parseTime(a.value); it.start = Number.isNaN(v) ? 0 : v || 0; });
     b.addEventListener('change', () => { const v = parseTime(b.value); it.end = Number.isNaN(v) ? null : v; });
     return el('li', {}, el('span', { class: 'nm', title: nameOf(it.file), text: `${n + 1}. ${nameOf(it.file)}` }), a, b,
-      el('span', {}, btn('▲', 'Выше', () => { if (n) { [schItems[n - 1], schItems[n]] = [schItems[n], schItems[n - 1]]; renderSchItems(); } }),
-        btn('✕', 'Убрать', () => { schItems.splice(n, 1); renderSchItems(); })));
+      el('span', {}, btn('▲', 'Вище', () => { if (n) { [schItems[n - 1], schItems[n]] = [schItems[n], schItems[n - 1]]; renderSchItems(); } }),
+        btn('✕', 'Прибрати', () => { schItems.splice(n, 1); renderSchItems(); })));
   }));
 }
 function syncRecurrence() {
@@ -425,9 +425,9 @@ function syncRecurrence() {
 }
 function openSchedule(s, fid) {
   schEdit = s; $('s-msg').textContent = '';
-  $('sch-title').textContent = s ? 'Изменить задание' : 'Новое задание';
+  $('sch-title').textContent = s ? 'Змінити завдання' : 'Нове завдання';
   const rooms = [...new Set([...Object.keys(S.channels), ...S.rooms])];
-  if (!rooms.length) return toast('Сначала добавьте комнату', true);
+  if (!rooms.length) return toast('Спочатку додайте кімнату', true);
   $('s-room').replaceChildren(...rooms.map((r) => el('option', { value: r, text: r })));
   $('s-pick').replaceChildren(...S.library.map((m) => el('option', { value: m.id, text: `${m.name} (${fmtDur(m.duration)})` })));
   const soon = new Date(Date.now() + 10 * 60000);
@@ -458,11 +458,11 @@ $('sch-form').addEventListener('submit', async (e) => {
   };
   try {
     if (schEdit) await api('PUT', `api/schedules/${schEdit.id}`, body); else await api('POST', 'api/schedules', body);
-    $('dlg-sch').close(); toast('Задание сохранено');
+    $('dlg-sch').close(); toast('Завдання збережено');
   } catch (err) { $('s-msg').textContent = err.message; }
 });
 
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) d.close(); });
 renderInfo();
 connect();
-window.__gp = { S, cmd, api, sono };      // для тестов и отладки
+window.__gp = { S, cmd, api, sono };      // для тестів і налагодження

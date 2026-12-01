@@ -65,7 +65,7 @@ with sync_playwright() as p:
     while datetime.now(Z) < m2 + timedelta(seconds=14): time.sleep(0.5)
     proc = start(); time.sleep(3)
     d = {x['name']: x for x in c.get('/api/schedules').json()}
-    check('D: после простоя пропущено, а не запущено задним числом', d['D пропущено при простое']['last_result'].startswith('пропущено: сервис был недоступен'), d['D пропущено при простое']['last_result'])
+    check('D: после простоя пропущено, а не запущено задним числом', d['D пропущено при простое']['last_result'].startswith('пропущено: сервіс був недоступний'), d['D пропущено при простое']['last_result'])
     st = c.get('/api/state').json()
     check('после перезапуска сохранены: библиотека, плейлист канала, расписания', len(st['library']) >= 2 and len(st['channels']['room1']['playlist']) == 1 and len(st['schedules']) == 4, (len(st['library']), len(st['schedules'])))
     check('после перезапуска не стартует сам', st['channels']['room1']['status'] == 'idle', st['channels']['room1']['status'])

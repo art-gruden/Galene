@@ -1,6 +1,6 @@
-// Сонограмма с навигацией: клик — перемотка, перетаскивание — выбор фрагмента (начало/конец),
-// края выделения тянутся мышью, колесо — масштаб, Shift+колесо / средняя кнопка — сдвиг,
-// двойной клик — сбросить выделение; снизу обзорная полоса всего файла.
+// Сонограма з навігацією: клік — перемотування, перетягування — вибір фрагмента (початок/кінець),
+// краї виділення тягнуться мишею, колесо — масштаб, Shift+колесо / середня кнопка — зсув,
+// подвійний клік — скинути виділення; знизу оглядова смуга всього файла.
 
 export function formatTime(t, tenths = true) {
   if (!Number.isFinite(t)) return '–';
@@ -12,7 +12,7 @@ export function formatTime(t, tenths = true) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${String(m).padStart(2, '0')}:${sec}`;
 }
 
-/** "90", "1:30", "1:02:03.5" → секунды; пустая строка → null; ошибка → NaN. */
+/** "90", "1:30", "1:02:03.5" → секунди; порожній рядок → null; помилка → NaN. */
 export function parseTime(text) {
   const s = String(text ?? '').trim().replace(',', '.');
   if (!s) return null;
@@ -27,7 +27,7 @@ const FREQ_LABELS = [[8000, '8k'], [2000, '2k'], [500, '500'], [125, '125']];
 
 export class SonogramView {
   /**
-   * @param {HTMLElement} root  контейнер; внутри создаются два canvas
+   * @param {HTMLElement} root  контейнер; усередині створюються два canvas
    * callbacks: onSeek(t), onRange(start, end)
    */
   constructor(root, { onSeek, onRange } = {}) {
@@ -40,9 +40,9 @@ export class SonogramView {
     this.mini.className = 'sono-mini';
     root.append(this.main, this.mini);
     this.duration = 0;
-    this.image = null;          // canvas / ImageBitmap со сонограммой на всю длительность
-    this.status = '';           // текст поверх пустой сонограммы ("считаю…", ошибка)
-    this.vs = 0; this.ve = 1;   // видимое окно, сек
+    this.image = null;          // canvas / ImageBitmap із сонограмою на всю тривалість
+    this.status = '';           // текст поверх порожньої сонограми ("рахую…", помилка)
+    this.vs = 0; this.ve = 1;   // видиме вікно, с
     this.start = 0; this.end = 0;
     this.playhead = 0;
     this._drag = null;
@@ -53,7 +53,7 @@ export class SonogramView {
     this._resize();
   }
 
-  // ---- данные ---------------------------------------------------------
+  // ---- дані -----------------------------------------------------------
   setItem({ duration, image, start, end, status }) {
     this.duration = duration || 0;
     this.image = image || null;
@@ -68,7 +68,7 @@ export class SonogramView {
   setRange(start, end) { this.start = start; this.end = end; this.draw(); }
   setPlayhead(t) {
     this.playhead = t;
-    // при воспроизведении окно следует за указателем
+    // під час відтворення вікно йде за вказівником
     if (!this._drag && t > this.ve - (this.ve - this.vs) * 0.02 && this.ve < this.duration) {
       const w = this.ve - this.vs;
       this.vs = Math.min(t - w * 0.1, this.duration - w); this.ve = this.vs + w;
@@ -79,7 +79,7 @@ export class SonogramView {
     this.draw();
   }
 
-  // ---- окно просмотра -------------------------------------------------
+  // ---- вікно перегляду ------------------------------------------------
   fit() { this.vs = 0; this.ve = Math.max(this.duration, 0.1); this.draw(); }
   zoomToRange() {
     if (this.end > this.start) { this._setWindow(this.start - (this.end - this.start) * 0.05, this.end + (this.end - this.start) * 0.05); }
@@ -99,7 +99,7 @@ export class SonogramView {
     this.draw();
   }
 
-  // ---- геометрия ------------------------------------------------------
+  // ---- геометрія ------------------------------------------------------
   _resize() {
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(100, Math.floor(this.root.clientWidth));
@@ -114,7 +114,7 @@ export class SonogramView {
   _x(t) { return ((t - this.vs) / (this.ve - this.vs)) * this.cssW; }
   _t(x) { return this.vs + (x / this.cssW) * (this.ve - this.vs); }
 
-  // ---- рисование ------------------------------------------------------
+  // ---- малювання ------------------------------------------------------
   draw() {
     if (this._raf) return;
     this._raf = requestAnimationFrame(() => { this._raf = 0; this._draw(); });
@@ -142,7 +142,7 @@ export class SonogramView {
       c.fillStyle = fg; c.font = '13px system-ui, sans-serif'; c.textAlign = 'center';
       c.fillText(this.status, this.cssW / 2, top + H / 2); c.textAlign = 'left';
     }
-    // выделение: затемняем всё вне [start, end]
+    // виділення: затемнюємо все поза [start, end]
     const hasRange = this.duration > 0 && (this.start > 0.001 || this.end < this.duration - 0.001);
     if (hasRange) {
       c.fillStyle = 'rgba(0,0,0,0.55)';
@@ -157,13 +157,13 @@ export class SonogramView {
       c.fillStyle = 'rgba(76,194,255,0.25)'; c.fillRect(a, top, b - a, H);
       c.fillStyle = accent; c.fillRect(a - 1, top, 2, H); c.fillRect(b - 1, top, 2, H);
     }
-    // подписи частот
+    // підписи частот
     c.fillStyle = 'rgba(255,255,255,0.55)'; c.font = '10px system-ui, sans-serif';
     for (const [f, label] of FREQ_LABELS) {
       const y = top + H * (1 - Math.log(f / 80) / Math.log(8000 / 80));
       c.fillText(label, 3, Math.min(top + H - 2, Math.max(top + 10, y)));
     }
-    // линейка времени
+    // лінійка часу
     c.fillStyle = 'rgba(255,255,255,0.06)'; c.fillRect(0, 0, this.cssW, RULER_H);
     const span = this.ve - this.vs;
     const step = STEPS.find((s) => (s / span) * this.cssW >= 70) || STEPS[STEPS.length - 1];
@@ -173,7 +173,7 @@ export class SonogramView {
       c.fillRect(x, RULER_H - 5, 1, 5);
       c.fillText(formatTime(t, step < 1), x + 3, 12);
     }
-    // указатель воспроизведения
+    // вказівник відтворення
     if (this.duration > 0) {
       const xp = this._x(this.playhead);
       if (xp >= 0 && xp <= this.cssW) {
@@ -200,7 +200,7 @@ export class SonogramView {
     }
   }
 
-  // ---- мышь -----------------------------------------------------------
+  // ---- миша -----------------------------------------------------------
   _pos(e, canvas) {
     const r = canvas.getBoundingClientRect();
     return e.clientX - r.left;
@@ -278,13 +278,13 @@ export class SonogramView {
         const d = e.shiftKey && Math.abs(e.deltaX) < Math.abs(e.deltaY) ? e.deltaY : e.deltaX;
         this.pan((d / this.cssW) * (this.ve - this.vs));
       } else {
-        // плавно: колесо мыши (±100) ≈ ×1,16, тачпад шлёт много мелких событий
+        // плавно: колесо миші (±100) ≈ ×1,16, тачпад шле багато дрібних подій
         const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
         this.zoom(Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0015), this._t(x));
       }
     }, { passive: false });
 
-    // обзорная полоса: клик/перетаскивание центрирует окно
+    // оглядова смуга: клік/перетягування центрує вікно
     const miniMove = (e) => {
       if (!this._miniDrag || !this.duration) return;
       const t = (this._pos(e, mini) / this.cssW) * this.duration;

@@ -1,4 +1,4 @@
-"""Настройки сервиса — всё из переменных окружения (/etc/galene-player.env)."""
+"""Налаштування сервісу — усе зі змінних оточення (/etc/galene-player.env)."""
 from __future__ import annotations
 
 import os

@@ -1,4 +1,4 @@
-"""Чтение файла через ffmpeg → кадры PCM → аудиотрек для aiortc (в реальном времени)."""
+"""Читання файла через ffmpeg → кадри PCM → аудіотрек для aiortc (у реальному часі)."""
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +20,7 @@ TIME_BASE = fractions.Fraction(1, RATE)
 
 
 def patch_opus(bitrate: int) -> None:
-    """aiortc кодирует Opus в режиме «voip» — для музыки и записей берём режим «audio» и свой битрейт."""
+    """aiortc кодує Opus у режимі «voip» — для музики та записів беремо режим «audio» і свій бітрейт."""
     from aiortc.codecs import opus
 
     if getattr(opus.OpusEncoder, "_patched", False):
@@ -85,7 +85,7 @@ class Pump:
                 await asyncio.wait([drain], timeout=1)
             if rc != 0 and self.delivered == 0 and self.queue.empty():
                 tail = self._err.decode("utf-8", "replace").strip().splitlines()
-                self.error = tail[-1][:200] if tail else f"ffmpeg завершился с кодом {rc}"
+                self.error = tail[-1][:200] if tail else f"ffmpeg завершився з кодом {rc}"
             self.eof = True
             await self.queue.put(None)
         except asyncio.CancelledError:
@@ -111,7 +111,7 @@ class Pump:
                     pass
 
     def pull(self):
-        """Следующий кадр: bytes | None (конец файла) | b'' (буфер пуст — отдать тишину)."""
+        """Наступний кадр: bytes | None (кінець файла) | b'' (буфер порожній — віддати тишу)."""
         try:
             item = self.queue.get_nowait()
         except asyncio.QueueEmpty:
@@ -141,7 +141,7 @@ def apply_gain(pcm: bytes, gain: float) -> bytes:
 
 
 class PlayerTrack(MediaStreamTrack):
-    """Аудиотрек для aiortc. Кадры берёт у source.pull_frame() ровно в темпе реального времени."""
+    """Аудіотрек для aiortc. Кадри бере в source.pull_frame() рівно в темпі реального часу."""
 
     kind = "audio"
 

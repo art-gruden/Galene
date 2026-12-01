@@ -1,4 +1,4 @@
-"""Расписание: запуск выбранной записи/плейлиста в комнате в заданное время (один раз, ежедневно, по дням недели)."""
+"""Розклад: запуск вибраного запису/плейлиста в кімнаті в заданий час (один раз, щодня, за днями тижня)."""
 from __future__ import annotations
 
 import asyncio
@@ -33,7 +33,7 @@ def parse_iso(s: str | None) -> datetime | None:
 
 
 def next_occurrence(s: dict, after: datetime, zone: ZoneInfo | None = None) -> datetime | None:
-    """Ближайшее срабатывание строго позже `after` (UTC) или None (для одноразового, которое прошло)."""
+    """Найближче спрацювання строго пізніше за `after` (UTC) або None (для одноразового, яке минуло)."""
     zone = zone or tz()
     m = TIME_RE.match(s.get("time") or "")
     if not m:
@@ -95,20 +95,20 @@ class Scheduler:
     def clean(self, d: dict, old: dict | None = None) -> dict:
         room = str(d.get("room") or "").strip()
         if not ROOM_RE.match(room) or ".." in room:
-            raise ChannelError("Укажите комнату")
+            raise ChannelError("Вкажіть кімнату")
         items = self.hub.get_channel(room, create=True).clean_items(d.get("items") or [])
         if not items:
-            raise ChannelError("Выберите хотя бы один файл для воспроизведения")
+            raise ChannelError("Виберіть хоча б один файл для відтворення")
         rec = d.get("recurrence")
         if rec not in ("once", "daily", "weekly"):
-            raise ChannelError("Повтор: once, daily или weekly")
+            raise ChannelError("Повтор: once, daily або weekly")
         t = str(d.get("time") or "").strip()
         if not TIME_RE.match(t):
-            raise ChannelError("Время в формате ЧЧ:ММ")
+            raise ChannelError("Час у форматі ГГ:ХХ")
         h, mi = TIME_RE.match(t).groups()
         out = {
             "id": (old or {}).get("id") or secrets.token_hex(5),
-            "name": str(d.get("name") or "").strip()[:100] or "Без названия",
+            "name": str(d.get("name") or "").strip()[:100] or "Без назви",
             "enabled": bool(d.get("enabled", True)),
             "room": room, "items": items, "recurrence": rec, "time": f"{int(h):02d}:{mi}",
             "date": "", "weekdays": [],
@@ -122,31 +122,31 @@ class Scheduler:
             try:
                 date.fromisoformat(str(d.get("date") or ""))
             except ValueError:
-                raise ChannelError("Укажите дату") from None
+                raise ChannelError("Вкажіть дату") from None
             out["date"] = str(d["date"])
         if rec == "weekly":
             days = sorted({int(x) for x in (d.get("weekdays") or []) if str(x).isdigit() and 0 <= int(x) <= 6})
             if not days:
-                raise ChannelError("Выберите дни недели")
+                raise ChannelError("Виберіть дні тижня")
             out["weekdays"] = days
         # события до момента сохранения не срабатывают: «позавчерашнее» задание не стартует задним числом
         out["handled_until"] = datetime.now(UTC).isoformat(timespec="seconds")
         changed = old is None or old.get("date") != out["date"] or old.get("time") != out["time"] or old.get("recurrence") != rec
         if rec == "once" and changed and not self.next_run(out):
-            raise ChannelError("Это время уже прошло — выберите будущее")
+            raise ChannelError("Цей час уже минув — виберіть майбутній")
         return out
 
     def add(self, d: dict) -> dict:
         s = self.clean(d)
         self.items.append(s)
-        self.hub.log("info", f"расписание «{s['name']}» создано")
+        self.hub.log("info", f"розклад «{s['name']}» створено")
         self.hub.changed(save=True)
         return s
 
     def update(self, sid: str, d: dict) -> dict:
         old = self.get(sid)
         if not old:
-            raise ChannelError("Задания нет", 404)
+            raise ChannelError("Завдання немає", 404)
         s = self.clean(d, old)
         self.items[self.items.index(old)] = s
         self.hub.changed(save=True)
@@ -155,7 +155,7 @@ class Scheduler:
     def delete(self, sid: str) -> None:
         s = self.get(sid)
         if not s:
-            raise ChannelError("Задания нет", 404)
+            raise ChannelError("Завдання немає", 404)
         self.items.remove(s)
         self.hub.changed(save=True)
 
@@ -169,9 +169,9 @@ class Scheduler:
 
     async def _fire(self, s: dict, manual: bool) -> str:
         ch = self.hub.get_channel(s["room"], create=True)
-        label = f"расписание «{s['name']}»" + (" (запуск вручную)" if manual else "")
+        label = f"розклад «{s['name']}»" + (" (запуск вручну)" if manual else "")
         if ch.status == "playing" and s.get("when_busy") != "interrupt":
-            res = "пропущено: в комнате уже идёт воспроизведение"
+            res = "пропущено: у кімнаті вже триває відтворення"
             self.hub.log("warn", f"{label}: {res}")
         else:
             try:
@@ -182,9 +182,9 @@ class Scheduler:
                 ch.set_loops(bool(s.get("loop_playlist")), False)
                 await ch.play(index=0)
                 res = "запущено"
-                self.hub.log("info", f"{label}: запущено в комнате {s['room']}")
+                self.hub.log("info", f"{label}: запущено в кімнаті {s['room']}")
             except ChannelError as e:
-                res = f"ошибка: {e.message}"
+                res = f"помилка: {e.message}"
                 self.hub.log("error", f"{label}: {res}")
         s["last_run"] = datetime.now(UTC).isoformat(timespec="seconds")
         s["last_result"] = res
@@ -206,9 +206,9 @@ class Scheduler:
                 self._running.add(t)
                 t.add_done_callback(self._running.discard)
             else:
-                s["last_result"] = f"пропущено: сервис был недоступен в {nr.astimezone(tz()).strftime('%d.%m %H:%M')}"
+                s["last_result"] = f"пропущено: сервіс був недоступний о {nr.astimezone(tz()).strftime('%d.%m %H:%M')}"
                 s["last_run"] = s.get("last_run")
-                self.hub.log("warn", f"расписание «{s['name']}»: {s['last_result']}")
+                self.hub.log("warn", f"розклад «{s['name']}»: {s['last_result']}")
             self.hub.changed(save=True)
 
     async def run(self) -> None:
@@ -216,7 +216,7 @@ class Scheduler:
             try:
                 await self.tick()
             except Exception as e:  # noqa: BLE001
-                self.hub.log("error", f"планировщик: {type(e).__name__}: {e}")
+                self.hub.log("error", f"планувальник: {type(e).__name__}: {e}")
             await asyncio.sleep(1)
 
     def start(self) -> None:
