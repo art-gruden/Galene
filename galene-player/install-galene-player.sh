@@ -127,8 +127,8 @@ fi
 # --- 1. Пакети
 log "Ставлю пакети (ffmpeg, python3-venv)"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq ffmpeg python3 python3-venv python3-pip openssl curl >/dev/null
+apt-get -o DPkg::Lock::Timeout=600 update -qq
+apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg python3 python3-venv python3-pip openssl curl >/dev/null
 
 # --- 2. Програма
 WAS_RUNNING=0
@@ -142,7 +142,7 @@ for f in $WWW_FILES; do install -m 0644 "$SRC/www/$f" "$APP_DIR/www/$f"; done
 "$APP_DIR/venv/bin/pip" install -q --upgrade pip >/dev/null
 if ! "$APP_DIR/venv/bin/pip" install -q --prefer-binary -r "$APP_DIR/server/requirements.txt" 2>/tmp/galene-player-pip.log; then
   warn "Не знайшлося готових збірок aiortc/av для цього Python — ставлю компілятор і заголовки та збираю з вихідних кодів (кілька хвилин)"
-  apt-get install -y -qq build-essential pkg-config python3-dev libffi-dev libssl-dev libopus-dev libvpx-dev libsrtp2-dev \
+  apt-get -o DPkg::Lock::Timeout=600 install -y -qq build-essential pkg-config python3-dev libffi-dev libssl-dev libopus-dev libvpx-dev libsrtp2-dev \
     libavformat-dev libavcodec-dev libavdevice-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev >/dev/null
   "$APP_DIR/venv/bin/pip" install -q -r "$APP_DIR/server/requirements.txt" || { cat /tmp/galene-player-pip.log >&2; die "pip install не вдався (див. вивід вище)"; }
 fi

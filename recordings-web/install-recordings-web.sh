@@ -71,8 +71,8 @@ DISPLAY_TZ="${DISPLAY_TZ:-Europe/Berlin}"
 # --- 1. Пакети --------------------------------------------------------------
 log "Встановлюю пакети (ffmpeg, python3-venv)"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq ffmpeg python3 python3-venv openssl >/dev/null
+apt-get -o DPkg::Lock::Timeout=600 update -qq
+apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg python3 python3-venv openssl >/dev/null
 
 # --- 2. Додаток і venv ------------------------------------------------------
 log "Ставлю сервіс у $APP_DIR"

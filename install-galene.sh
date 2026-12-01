@@ -56,10 +56,10 @@ export NEEDRESTART_MODE=a   # не запитувати про перезапу�
 
 # --- 1. Залежності ----------------------------------------------------------
 log "Встановлюю залежності (git, golang, curl)"
-apt-get update -y
+apt-get -o DPkg::Lock::Timeout=600 update -y
 PKGS=(git golang-go curl ca-certificates openssl python3)
 [ -n "$DOMAIN" ] && PKGS+=(nginx certbot python3-certbot-nginx)
-apt-get install -y --no-install-recommends "${PKGS[@]}" \
+apt-get -o DPkg::Lock::Timeout=600 install -y --no-install-recommends "${PKGS[@]}" \
   || die "apt не зміг встановити пакети (${PKGS[*]})."
 command -v go >/dev/null || die "go не знайдено після встановлення."
 log "Go: $(go version)"
@@ -309,10 +309,17 @@ if [ "$ok" -ne 1 ]; then
 fi
 if [ -n "$DOMAIN" ]; then
   # наскрізна перевірка nginx → Galène локально (--resolve обходить DNS і NAT)
-  if curl -fsS -o /dev/null -m 10 --resolve "${DOMAIN}:443:127.0.0.1" "https://${DOMAIN}/"; then
-    log "HTTPS через nginx працює"
-  else
-    warn "https://${DOMAIN}/ не відповів локально: перегляньте 'nginx -t', /var/log/nginx/error.log"
+  code="$(curl -sk -o /dev/null -m 10 -w '%{http_code}' --resolve "${DOMAIN}:443:127.0.0.1" "https://${DOMAIN}/" || echo 000)"
+  case "$code" in
+    000) warn "https://${DOMAIN}/ не відповів локально: перегляньте 'nginx -t', /var/log/nginx/error.log" ;;
+    401|403) log "HTTPS через nginx працює (сторінка за паролем, код $code)" ;;
+    *) log "HTTPS через nginx працює (код $code)" ;;
+  esac
+  # той самий домен у кількох конфігах nginx: виграє перший, решта мовчки ігнорується
+  dups="$(grep -rlE "server_name[[:space:]]+[^;]*\\b${DOMAIN}\\b" /etc/nginx/sites-enabled/ /etc/nginx/conf.d/ 2>/dev/null | sort -u)"
+  if [ "$(printf '%s\n' "$dups" | grep -c .)" -gt 1 ]; then
+    warn "Домен ${DOMAIN} описано в кількох конфігах nginx — працює лише перший:"
+    printf '%s\n' "$dups" | sed 's/^/     /' >&2
   fi
 fi
 
