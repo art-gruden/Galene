@@ -40,7 +40,8 @@ GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 PERMS = {"op": ["op", "present", "message", "caption", "token"],
          "present-record": ["present", "message", "record"],   # право «record» дає команди /record і /unrecord
          "present": ["present", "message"], "observe": []}
-TOKEN_DAYS = max(1, int(os.environ.get("TOKEN_DAYS", "30")))   # скільки днів діє посилання для входу
+TOKEN_DAYS = max(0, int(os.environ.get("TOKEN_DAYS", "0")))   # скільки днів діє посилання для входу (0 — без обмеження)
+FOREVER_DAYS = 36500   # Galène вимагає дату закінчення, тож «без обмеження» — це сто років
 USER_RE = re.compile(r"^[\w.@-]{1,64}$")
 
 _state_lock = threading.Lock()
@@ -246,8 +247,10 @@ def create_token(group: str, username: str, role: str = "present", days: int | N
     check_user_name(username)
     if role not in ROLES:
         raise GaleneError(400, "Невідома роль")
-    days = days or TOKEN_DAYS
-    expires = (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    days = TOKEN_DAYS if days is None else days
+    # Galène вважає токен без поля expires простроченим (token/stateful.go), тому дату ставимо завжди
+    expires = (_dt.datetime.now(_dt.timezone.utc)
+               + _dt.timedelta(days=days or FOREVER_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = {"username": username, "permissions": PERMS[role], "expires": expires}
     url = f"{GALENE_URL}/galene-api/v0{_gq(group)}/.tokens/"
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
@@ -266,7 +269,7 @@ def create_token(group: str, username: str, role: str = "present", days: int | N
     if not token:
         raise GaleneError(502, "Galène не повернула токен входу")
     return {"user": username, "role": role, "token": token, "days": days, "expires": expires,
-            "url": f"{room_link(group)}?token={urllib.parse.quote(token)}"}
+            "unlimited": not days, "url": f"{room_link(group)}?token={urllib.parse.quote(token)}"}
 
 
 # ---------------------------------------------------------------------------

@@ -66,8 +66,9 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 <script>
 (function () {
   var roomsEl = document.getElementById('rooms'), secretEl = document.getElementById('secret'), toastEl = document.getElementById('toast');
-  var roles = {}, maxUsers = 50, tokenDays = 30, toastTimer;
-  var DEFAULT_ROLE = 'present-record';   // новим учасникам одразу дозволяємо /record
+  var roles = {}, maxUsers = 50, tokenDays = 0, toastTimer;
+  var DEFAULT_ROLE = 'present-record';
+  function lifetime() { return tokenDays ? 'діє ' + tokenDays + ' днів' : 'діє без обмеження строку'; }   // новим учасникам одразу дозволяємо /record
 
   function toast(t, err) {
     toastEl.textContent = t; toastEl.className = err ? 'err' : ''; toastEl.style.display = 'block';
@@ -135,7 +136,7 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
     var kids = [
       el('b', { text: 'Користувачі створені. Паролі й посилання показуються один раз — збережіть їх зараз.' }), el('br'),
       document.createTextNode('Кімната: '), el('code', { text: link }),
-      el('p', { 'class': 'mut', text: 'Посилання для входу діє ' + tokenDays + ' днів: людина заходить під своїм іменем і зі своїми правами, пароль вводити не треба. Пароль потрібен для звичайного входу через форму Galène.' }),
+      el('p', { 'class': 'mut', text: 'Посилання для входу ' + lifetime() + ': людина заходить під своїм іменем і зі своїми правами, пароль вводити не треба. Пароль потрібен для звичайного входу через форму Galène.' }),
       el('table', {}, [el('thead', {}, [el('tr', {}, [el('th', { text: 'Користувач' }), el('th', { text: 'Пароль' }), el('th', { text: 'Посилання для входу' })])]), tb]),
       copyBtn(plain)
     ];
@@ -151,7 +152,8 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
       document.createTextNode('Кімната: '), el('code', { text: room }),
       document.createTextNode('  Права: '), el('code', { text: roles[j.role] || j.role }), el('br'),
       el('p', {}, [el('a', { href: j.url, target: '_blank', rel: 'noopener', text: j.url }), document.createTextNode(' '), copyBtn(j.url)]),
-      el('p', { 'class': 'mut', text: 'Діє ' + j.days + ' днів (до ' + j.expires.replace('T', ' ').replace('Z', ' UTC') + '). Хто перейде за посиланням, зайде в кімнату під іменем «' + j.user + '» і з цими правами, не вводячи пароль. Посилання особисте — не публікуйте його.' })
+      el('p', { 'class': 'mut', text: (j.unlimited ? 'Діє без обмеження строку.' : 'Діє ' + j.days + ' днів (до ' + j.expires.replace('T', ' ').replace('Z', ' UTC') + ').')
+        + ' Хто перейде за посиланням, зайде в кімнату під іменем «' + j.user + '» і з цими правами, не вводячи пароль. Посилання особисте — не публікуйте його.' })
     ]);
   }
 
@@ -264,7 +266,7 @@ details > summary { cursor:pointer; color:var(--acc); margin:8px 0; }
 
   function load() {
     call('GET', 'api/admin/rooms').then(function (j) {
-      roles = j.roles; maxUsers = j.maxUsers || maxUsers; tokenDays = j.tokenDays || tokenDays;
+      roles = j.roles; maxUsers = j.maxUsers || maxUsers; tokenDays = (typeof j.tokenDays === 'number') ? j.tokenDays : tokenDays;
       document.getElementById('ulimit').textContent = '(1–' + maxUsers + ')';
       var nrRole = document.getElementById('newroom-role');
       if (!nrRole.options.length) { nrRole.replaceChildren(...roleSelect(DEFAULT_ROLE).children); nrRole.value = DEFAULT_ROLE; }
