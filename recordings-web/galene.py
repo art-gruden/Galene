@@ -187,6 +187,18 @@ def list_users(group: str) -> dict:
     return {"users": users, "wildcard": wildcard}
 
 
+def list_user_names(group: str) -> list[str]:
+    """Лише імена користувачів кімнати (без запиту по кожному) — для публічної сторінки."""
+    _, names, _ = api("GET", _gq(group) + "/.users/")
+    return sorted(n for n in (names or []) if n != RECORDER_USER)
+
+
+def user_perms(group: str, user: str):
+    """Права користувача так, як їх зберігає Galène (назва набору або список)."""
+    _, u, _ = api("GET", f"{_gq(group)}/.users/{urllib.parse.quote(user)}")
+    return (u or {}).get("permissions")
+
+
 def gen_password() -> str:
     return secrets.token_urlsafe(12).replace("_", "x").replace("-", "y")[:14]
 
@@ -237,21 +249,24 @@ def room_link(group: str) -> str:
     return f"{PUBLIC_URL}/group/{urllib.parse.quote(group)}/" if PUBLIC_URL else f"/group/{group}/"
 
 
-def create_token(group: str, username: str, role: str = "present", days: int | None = None) -> dict:
+def create_token(group: str, username: str, role: str = "present", days: int | None = None,
+                 perms=None) -> dict:
     """Посилання для входу в кімнату: вхід під своїм іменем і зі своїми правами, без введення пароля.
 
     Galène не вміє приймати пароль із URL, тому запрошення — це токен (stateful token):
-    у ньому зашиті ім'я, права й строк дії.
+    у ньому зашиті ім'я, права й строк дії. `perms` — явні права (коли роль користувача
+    не збігається з жодним нашим набором); інакше беруться права ролі.
     """
     check_group_name(group)
     check_user_name(username)
-    if role not in ROLES:
+    if perms is None and role not in ROLES:
         raise GaleneError(400, "Невідома роль")
     days = TOKEN_DAYS if days is None else days
     # Galène вважає токен без поля expires простроченим (token/stateful.go), тому дату ставимо завжди
     expires = (_dt.datetime.now(_dt.timezone.utc)
                + _dt.timedelta(days=days or FOREVER_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    body = {"username": username, "permissions": PERMS[role], "expires": expires}
+    body = {"username": username, "permissions": PERMS[role] if perms is None else perms,
+            "expires": expires}
     url = f"{GALENE_URL}/galene-api/v0{_gq(group)}/.tokens/"
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": _auth_header(), "Content-Type": "application/json"})

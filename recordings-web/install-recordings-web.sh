@@ -17,6 +17,8 @@
 #   QUIET_MINUTES  скільки хвилин без змін файлів вважати дзвінок завершеним (5)
 #   SESSION_GAP_MINUTES  розрив між файлами, після якого починається новий дзвінок (10)
 #   MAX_KEEP_DAYS  не використовується сервісом: оригінали не видаляються (див. README)
+#   PUBLIC_TOKEN   токен публічної сторінки учасників https://<DOMAIN>/omnika/ (omnika; порожньо = вимкнути)
+#   PUBLIC_TITLE   заголовок тієї сторінки (Омніка · учні)
 set -euo pipefail
 
 log()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
@@ -45,10 +47,21 @@ if [ -f "$ENV_FILE" ]; then
   OLD_PASS="$(. "$ENV_FILE"; printf '%s' "${AUTH_PASSWORD:-}")"
   OLD_USER="$(. "$ENV_FILE"; printf '%s' "${AUTH_USER:-}")"
 fi
+# Публічна сторінка учасників: токен і заголовок переживають оновлення (порожній токен = сторінка вимкнена)
+if [ -z "${PUBLIC_TOKEN+x}" ] && [ -f "$ENV_FILE" ] && grep -q '^PUBLIC_TOKEN=' "$ENV_FILE"; then
+  PUBLIC_TOKEN="$(. "$ENV_FILE"; printf '%s' "${PUBLIC_TOKEN:-}")"
+fi
+if [ -z "${PUBLIC_TITLE+x}" ] && [ -f "$ENV_FILE" ] && grep -q '^PUBLIC_TITLE=' "$ENV_FILE"; then
+  PUBLIC_TITLE="$(. "$ENV_FILE"; printf '%s' "${PUBLIC_TITLE:-}")"
+fi
+PUBLIC_TOKEN="${PUBLIC_TOKEN-omnika}"
+PUBLIC_TITLE="${PUBLIC_TITLE:-Омніка · учні}"
+case "$PUBLIC_TOKEN" in *[!A-Za-z0-9_-]*) die "PUBLIC_TOKEN: лише латиниця, цифри, - і _";; esac
+
 # Усе, що в env-файлі додано вручну (GALENE_ADMIN_*, ADMIN_WEB_*, GALENE_URL, MIX_CHUNK тощо), зберігаємо при оновленні
 EXTRA_ENV=""
 if [ -f "$ENV_FILE" ]; then
-  EXTRA_ENV="$(grep -Ev '^(RECORDINGS_DIR|DATA_DIR|HOST|PORT|AUTH_USER|AUTH_PASSWORD|DISPLAY_TZ|PUBLIC_URL|SOURCE_TZ|QUIET_MINUTES|SESSION_GAP_MINUTES|SCAN_INTERVAL_SEC)=|^[[:space:]]*(#.*)?$' "$ENV_FILE" || true)"
+  EXTRA_ENV="$(grep -Ev '^(RECORDINGS_DIR|DATA_DIR|HOST|PORT|AUTH_USER|AUTH_PASSWORD|DISPLAY_TZ|PUBLIC_URL|PUBLIC_TOKEN|PUBLIC_TITLE|SOURCE_TZ|QUIET_MINUTES|SESSION_GAP_MINUTES|SCAN_INTERVAL_SEC)=|^[[:space:]]*(#.*)?$' "$ENV_FILE" || true)"
 fi
 # Єдиний пароль для /recordings/ і /recordings/admin: окремі ADMIN_WEB_* прибираємо (щоб лишити їх, запустіть з KEEP_ADMIN_WEB=1)
 if [ "${KEEP_ADMIN_WEB:-0}" != 1 ] && printf '%s\n' "$EXTRA_ENV" | grep -q '^ADMIN_WEB_'; then
@@ -77,7 +90,7 @@ apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg python3 python3-venv op
 # --- 2. Додаток і venv ------------------------------------------------------
 log "Ставлю сервіс у $APP_DIR"
 install -d -m 0755 "$APP_DIR"
-for f in app.py galene.py spectrogram.py admin.html requirements.txt; do
+for f in app.py galene.py spectrogram.py admin.html public.html requirements.txt; do
   [ -f "$APP_SRC/$f" ] || die "не знайдено $APP_SRC/$f"
   install -m 0644 "$APP_SRC/$f" "$APP_DIR/$f"
 done
@@ -103,6 +116,8 @@ SOURCE_TZ=${SOURCE_TZ:-}
 QUIET_MINUTES=${QUIET_MINUTES:-5}
 SESSION_GAP_MINUTES=${SESSION_GAP_MINUTES:-10}
 SCAN_INTERVAL_SEC=${SCAN_INTERVAL_SEC:-60}
+PUBLIC_TOKEN=$PUBLIC_TOKEN
+PUBLIC_TITLE="$PUBLIC_TITLE"
 EOF
 [ -z "$EXTRA_ENV" ] || printf '%s\n' "$EXTRA_ENV" >> "$ENV_FILE"
 # Адмін-доступ до Galène (кімнати, старт/стоп запису): якщо його ще немає в env, беремо з galenectl.json
@@ -152,6 +167,21 @@ systemctl enable galene-recordings >/dev/null
 systemctl restart galene-recordings
 
 # --- 4. nginx ---------------------------------------------------------------
+PUB_NGX=""
+if [ -n "$PUBLIC_TOKEN" ]; then
+  PUB_NGX="$(cat <<EOF
+# публічна сторінка учасників (доступ за токеном у посиланні, без Basic Auth)
+location = /omnika { return 301 /omnika/; }
+location /omnika/ {
+    proxy_pass http://127.0.0.1:$PORT/u/;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+}
+EOF
+)"
+fi
 if [ -f "$NGX_SITE" ] && command -v nginx >/dev/null; then
   log "Додаю /recordings/ в nginx"
   install -d /etc/nginx/snippets
@@ -167,6 +197,7 @@ location /recordings/ {
     proxy_buffering off;
     proxy_read_timeout 300s;
 }
+$PUB_NGX
 EOF
   if ! grep -q 'snippets/galene-\*\.conf' "$NGX_SITE"; then
     # Старий конфіг без include: вставляємо його в HTTPS-блок (після ssl_session_timeout)
@@ -211,3 +242,12 @@ cat <<EOF
    Логи:        journalctl -u galene-recordings -f
    Дані (OGG):  $DATA_DIR
 EOF
+if [ -n "$PUBLIC_TOKEN" ]; then
+  echo
+  log "Публічна сторінка учасників"
+  if [ -n "${DOMAIN:-}" ]; then echo "   Посилання:  https://$DOMAIN/omnika/$PUBLIC_TOKEN"
+  else echo "   Посилання:  http://127.0.0.1:$PORT/u/$PUBLIC_TOKEN"; fi
+  echo "   Без пароля браузера: хто перейде, вибирає кімнату й своє ім'я та отримує"
+  echo "   особисті посилання на свої кімнати. Токен змінюється через PUBLIC_TOKEN у $ENV_FILE"
+  echo "   (PUBLIC_TOKEN= порожнє — сторінка вимикається)."
+fi

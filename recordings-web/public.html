@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>__TITLE__</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --fg: #1b1d21; --muted: #6b7280; --line: #e3e6ea;
+  --acc: #2f6df6; --acc-fg: #fff; --ok: #0f7b4f; --warn: #b45309; --err: #b42318;
+  --shadow: 0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#14161a; --card:#1c1f25; --fg:#e8eaed; --muted:#9aa3af; --line:#2b3038;
+          --acc:#5b8cff; --ok:#49c08a; --warn:#e0a44a; --err:#f08a80;
+          --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35); }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px 16px 48px; background: var(--bg); color: var(--fg);
+  font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; }
+.wrap { max-width: 720px; margin: 0 auto; }
+header { margin-bottom: 18px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+.sub { color: var(--muted); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 18px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.card h2 { font-size: 16px; margin: 0 0 4px; }
+.card .hint { color: var(--muted); font-size: 13.5px; margin: 0 0 14px; }
+label { display: block; font-size: 13.5px; color: var(--muted); margin: 0 0 6px; }
+.field { margin-bottom: 14px; }
+select, input[type=text] { width: 100%; font: inherit; color: var(--fg); background: var(--card);
+  border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; appearance: none; }
+select:disabled { color: var(--muted); background: var(--bg); }
+select:focus, input:focus, button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+button { font: inherit; border-radius: 10px; border: 1px solid var(--line); background: var(--card);
+  color: var(--fg); padding: 10px 16px; cursor: pointer; }
+button:hover:not(:disabled) { background: var(--bg); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--acc); color: var(--acc-fg); border-color: transparent; font-weight: 600; }
+button.primary:hover:not(:disabled) { filter: brightness(1.07); background: var(--acc); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.rooms { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rooms li { display: flex; gap: 12px; align-items: center; justify-content: space-between;
+  border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--bg); }
+.rooms .nm { min-width: 0; }
+.rooms .nm b { display: block; font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rooms .nm span { color: var(--muted); font-size: 12.5px; }
+.rooms .act { display: flex; gap: 8px; flex-shrink: 0; }
+a.enter { text-decoration: none; background: var(--acc); color: var(--acc-fg); font-weight: 600;
+  padding: 10px 16px; border-radius: 10px; white-space: nowrap; }
+a.enter:hover { filter: brightness(1.07); }
+.who { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 14px; }
+.who b { font-size: 17px; }
+.msg { font-size: 14px; padding: 10px 12px; border-radius: 10px; margin: 0 0 14px; }
+.msg.err { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+.msg.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.hidden { display: none !important; }
+footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top: 24px; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 22px; background: var(--fg);
+  color: var(--bg); padding: 9px 16px; border-radius: 99px; font-size: 14px; opacity: 0;
+  transition: opacity .2s; pointer-events: none; }
+.toast.on { opacity: .95; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>__TITLE__</h1>
+    <p class="sub">Знайдіть себе у списку — і заходьте в кімнати одним дотиком, без пароля.</p>
+  </header>
+
+  <!-- Блок 1: вибір кімнати та користувача -->
+  <section class="card" id="pick">
+    <h2>Хто ви?</h2>
+    <p class="hint">Виберіть кімнату, у якій вас записали, потім своє ім'я. Далі ми запам'ятаємо вибір на цьому пристрої.</p>
+    <div id="pick-msg"></div>
+    <div class="field">
+      <label for="room">Кімната</label>
+      <select id="room"><option value="">Завантаження…</option></select>
+    </div>
+    <div class="field">
+      <label for="user">Ваше ім'я</label>
+      <select id="user" disabled><option value="">Спочатку виберіть кімнату</option></select>
+    </div>
+    <div class="row">
+      <button class="primary" id="go" disabled>Показати мої кімнати</button>
+      <button id="cancel" class="hidden">Скасувати</button>
+    </div>
+  </section>
+
+  <!-- Блок 2: кімнати цього користувача -->
+  <section class="card hidden" id="mine">
+    <div class="who">
+      <b id="me-name"></b>
+      <span class="sub" id="me-count"></span>
+    </div>
+    <div id="mine-msg"></div>
+    <ul class="rooms" id="rooms"></ul>
+    <div class="row" style="margin-top:16px">
+      <button id="change">Це не я / змінити користувача</button>
+      <button id="refresh">Оновити</button>
+    </div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const KEY = 'omnika.pick';
+
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 2200);
+}
+function msg(box, text, kind) {
+  const el = $(box);
+  el.innerHTML = '';
+  if (!text) return;
+  const d = document.createElement('div');
+  d.className = 'msg ' + (kind || 'err'); d.textContent = text;
+  el.appendChild(d);
+}
+async function api(path) {
+  const r = await fetch(path, { headers: { 'Accept': 'application/json' } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || `Помилка ${r.status}`);
+  return body;
+}
+
+// Відбиток браузера: вибір запам'ятовується саме для цього пристрою й браузера.
+async function fingerprint() {
+  const parts = [navigator.userAgent, navigator.language, (navigator.languages || []).join(','),
+    `${screen.width}x${screen.height}x${screen.colorDepth}`, new Date().getTimezoneOffset(),
+    navigator.hardwareConcurrency || 0, navigator.platform || '', window.devicePixelRatio || 1,
+    (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || ''];
+  const str = parts.join('|');
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).slice(0, 10).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    let h = 0x811c9dc5;                                  // FNV-1a, якщо crypto.subtle недоступний
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return 'f' + h.toString(16);
+  }
+}
+function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+function save(obj) { try { localStorage.setItem(KEY, JSON.stringify(obj)); } catch (e) { /* приватний режим */ } }
+function forget() { try { localStorage.removeItem(KEY); } catch (e) { /* ігноруємо */ } }
+
+let FP = '';
+let saved = null;
+
+// ------------------------------------------------------------------ блок 1
+async function loadRooms() {
+  try {
+    const j = await api('api/rooms');
+    const s = $('room');
+    s.replaceChildren(new Option('— виберіть кімнату —', ''));
+    for (const r of j.rooms) {
+      const label = r.title === r.name ? r.name : `${r.title} (${r.name})`;
+      s.appendChild(new Option(`${label} · ${r.users} учасн.`, r.name));
+    }
+    if (!j.rooms.length) msg('pick-msg', 'У кімнатах поки немає створених учасників. Зверніться до адміністратора.');
+  } catch (e) {
+    msg('pick-msg', e.message);
+  }
+}
+$('room').addEventListener('change', async () => {
+  const room = $('room').value;
+  const u = $('user');
+  $('go').disabled = true;
+  if (!room) { u.disabled = true; u.replaceChildren(new Option('Спочатку виберіть кімнату', '')); return; }
+  u.disabled = true; u.replaceChildren(new Option('Завантаження…', ''));
+  try {
+    const j = await api(`api/users?room=${encodeURIComponent(room)}`);
+    u.replaceChildren(new Option('— виберіть себе —', ''));
+    for (const n of j.users) u.appendChild(new Option(n, n));
+    u.disabled = false;
+    msg('pick-msg', '');
+  } catch (e) {
+    u.replaceChildren(new Option('Не вдалося завантажити', ''));
+    msg('pick-msg', e.message);
+  }
+});
+$('user').addEventListener('change', () => { $('go').disabled = !$('user').value; });
+$('go').addEventListener('click', () => showMine($('user').value, true));
+
+// ------------------------------------------------------------------ блок 2
+function renderRooms(j) {
+  $('me-name').textContent = j.user;
+  $('me-count').textContent = j.rooms.length === 1 ? 'одна кімната' : `кімнат: ${j.rooms.length}`;
+  const ul = $('rooms');
+  ul.replaceChildren(...j.rooms.map((r) => {
+    const li = document.createElement('li');
+    const nm = document.createElement('div');
+    nm.className = 'nm';
+    const b = document.createElement('b'); b.textContent = r.title;
+    const sp = document.createElement('span'); sp.textContent = r.title === r.room ? 'кімната Galène' : r.room;
+    nm.append(b, sp);
+    const act = document.createElement('div');
+    act.className = 'act';
+    if (r.url) {
+      const a = document.createElement('a');
+      a.className = 'enter'; a.href = r.url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = 'Увійти';
+      const copy = document.createElement('button');
+      copy.textContent = '⧉'; copy.title = 'Скопіювати посилання';
+      copy.addEventListener('click', async () => {
+        const url = new URL(r.url, location.href).href;
+        try { await navigator.clipboard.writeText(url); toast('Посилання скопійовано'); }
+        catch (e) { prompt('Скопіюйте посилання:', url); }
+      });
+      act.append(a, copy);
+    } else {
+      const s = document.createElement('span');
+      s.className = 'sub'; s.textContent = r.error || 'посилання недоступне';
+      act.append(s);
+    }
+    li.append(nm, act);
+    return li;
+  }));
+}
+async function showMine(user, remember) {
+  if (!user) return;
+  msg('mine-msg', '');
+  $('go').disabled = true;
+  try {
+    const j = await api(`api/me?user=${encodeURIComponent(user)}`);
+    renderRooms(j);
+    $('pick').classList.add('hidden');
+    $('mine').classList.remove('hidden');
+    if (remember) { saved = { fp: FP, user: j.user }; save(saved); toast('Запам’ятали вас на цьому пристрої'); }
+    $('foot').textContent = 'Вибір збережено в цьому браузері. Кнопка «Це не я» відкриє пошук знову.';
+  } catch (e) {
+    if (remember) msg('pick-msg', e.message);
+    else { openPicker(); msg('pick-msg', `${e.message}. Виберіть себе ще раз.`); forget(); }
+  } finally {
+    $('go').disabled = !$('user').value;
+  }
+}
+function openPicker() {
+  $('mine').classList.add('hidden');
+  $('pick').classList.remove('hidden');
+  $('cancel').classList.toggle('hidden', !saved);
+  if (!$('room').options.length || $('room').options.length === 1) loadRooms();
+}
+$('change').addEventListener('click', () => { msg('pick-msg', ''); openPicker(); });
+$('cancel').addEventListener('click', () => {
+  if (!saved) return;
+  $('pick').classList.add('hidden');
+  $('mine').classList.remove('hidden');
+});
+$('refresh').addEventListener('click', () => saved && showMine(saved.user, false));
+
+// ------------------------------------------------------------------ старт
+(async () => {
+  FP = await fingerprint();
+  const s = load();
+  if (s && s.user && s.fp === FP) {        // той самий браузер і пристрій — показуємо одразу
+    saved = s;
+    $('pick').classList.add('hidden');
+    await showMine(s.user, false);
+    loadRooms();                            // список для «змінити користувача» — у фоні
+  } else {
+    if (s && s.user) forget();              // відбиток змінився: питаємо знову
+    openPicker();
+    await loadRooms();
+  }
+})();
+</script>
+</body>
+</html>

@@ -23,6 +23,8 @@ textarea { width:100%; min-height:62px; resize:vertical; }
 button { font:inherit; padding:6px 14px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
 button:hover:not(:disabled) { border-color:var(--acc); } button:disabled { opacity:.5; cursor:default; }
 button.pri { background:var(--acc); border-color:var(--acc); color:#fff; } button.del { color:var(--bad); }
+a.btn { font:inherit; padding:6px 14px; border-radius:6px; border:1px solid var(--line); color:var(--fg); text-decoration:none; }
+a.btn:hover { border-color:var(--acc); }
 table { width:100%; border-collapse:collapse; margin-top:4px; }
 th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:middle; }
 th { font-size:12px; color:var(--mut); font-weight:600; }
@@ -65,9 +67,37 @@ header { display:flex; justify-content:space-between; align-items:baseline; gap:
   </form>
 </section>
 
+<section class="card" id="pub-card" hidden>
+  <h2>Сторінка для учасників</h2>
+  <p class="mut">Посилання, яке можна дати всім учням: без пароля браузера, людина вибирає кімнату й своє ім'я
+  і отримує особисті посилання на всі свої кімнати. Вибір запам'ятовується в її браузері.</p>
+  <div class="row">
+    <label class="wide">Посилання «<span id="pub-title"></span>»<input type="text" id="pub-link" readonly></label>
+    <button id="pub-copy">Копіювати</button>
+    <a id="pub-open" class="btn" target="_blank" rel="noopener">Відкрити</a>
+  </div>
+</section>
+
 <div id="secret"></div>
 <div id="rooms"><p class="mut">Завантаження…</p></div>
 <div id="toast" role="status"></div>
+<script>
+  // Посилання публічної сторінки підставляє сервер (порожнє — сторінку вимкнено в env)
+  (function () {
+    var link = "__PUBLIC_LINK__";
+    if (!link) return;
+    document.getElementById('pub-card').hidden = false;
+    document.getElementById('pub-title').textContent = "__PUBLIC_TITLE__";
+    document.getElementById('pub-link').value = link;
+    document.getElementById('pub-open').href = link;
+    var el = document.getElementById('pub-copy');
+    el.addEventListener('click', function () {
+      var done = function () { el.textContent = 'Скопійовано'; setTimeout(function () { el.textContent = 'Копіювати'; }, 1800); };
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, function () { document.getElementById('pub-link').select(); });
+      else document.getElementById('pub-link').select();
+    });
+  })();
+</script>
 
 <script>
 (function () {

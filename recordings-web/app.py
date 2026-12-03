@@ -62,6 +62,21 @@ AUTH_PASSWORD = os.environ.get("AUTH_PASSWORD", "")
 # Єдиний пароль: якщо ADMIN_WEB_* не задані, адмінка використовує AUTH_USER/AUTH_PASSWORD
 ADMIN_WEB_USER = os.environ.get("ADMIN_WEB_USER") or AUTH_USER
 ADMIN_WEB_PASSWORD = os.environ.get("ADMIN_WEB_PASSWORD") or AUTH_PASSWORD
+# Публічна сторінка для учасників: вибір кімнати й користувача, далі — особисті посилання на кімнати.
+# Доступ не за паролем браузера, а за постійним токеном у посиланні (?t=... або /u/<токен>).
+PUBLIC_PAGE = os.environ.get("PUBLIC_PAGE", "1") != "0"
+PUBLIC_TOKEN = os.environ.get("PUBLIC_TOKEN", "omnika").strip()
+if PUBLIC_TOKEN and not re.fullmatch(r"[A-Za-z0-9_-]{3,64}", PUBLIC_TOKEN):
+    PUBLIC_TOKEN = ""   # токен має бути придатний для адреси й достатньо довгий
+PUBLIC_TITLE = os.environ.get("PUBLIC_TITLE", "Омніка · учні").strip() or "Омніка · учні"
+PUBLIC_COOKIE = "omnika_access"
+# Коротка адреса публічної сторінки (її робить nginx: /omnika/ → сервіс /u/) — для посилання в адмінпанелі
+PUBLIC_PAGE_PATH = os.environ.get("PUBLIC_PAGE_PATH", "/omnika/").strip()
+if not re.fullmatch(r"/[^\s\"'<>\\]*", PUBLIC_PAGE_PATH):
+    PUBLIC_PAGE_PATH = "/omnika/"
+PUBLIC_CACHE_SEC = int(os.environ.get("PUBLIC_CACHE_SEC", "60"))   # кеш списку кімнат і учасників
+# Які кімнати показувати на публічній сторінці; порожньо — усі
+PUBLIC_ROOMS = [x.strip() for x in os.environ.get("PUBLIC_ROOMS", "").split(",") if x.strip()]
 MOVE_CONVERTED = os.environ.get("MOVE_CONVERTED", "1") != "0"
 # Відеофайли без звуку (камера, демонстрація екрана) нам не потрібні: їх можна видаляти замість перенесення
 DELETE_MUTE = os.environ.get("DELETE_MUTE_ORIGINALS", "1") != "0"
@@ -846,9 +861,88 @@ def room_is_recording(group: str, requested: dict) -> bool:
     return bool(ts) and now - ts < 120
 
 
+# ---------------------------------------------------------------------------
+# Публічна сторінка: кеш кімнат/учасників і сховище особистих посилань
+# ---------------------------------------------------------------------------
+PUB_LINKS_FILE = DATA_DIR / "public_links.json"
+_pub_lock = threading.Lock()
+_pub_cache: dict = {"ts": 0.0, "rooms": []}
+
+
+def _pub_load_links() -> dict:
+    try:
+        return json.loads(PUB_LINKS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _pub_save_links(data: dict) -> None:
+    try:
+        PUB_LINKS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = PUB_LINKS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(PUB_LINKS_FILE)
+    except OSError as e:
+        log.warning("не вдалося зберегти %s: %s", PUB_LINKS_FILE.name, e)
+
+
+def pub_rooms(force: bool = False) -> list[dict]:
+    """[{name, title, users:[імена]}] з кешем: сторінку може відкрити багато людей одночасно."""
+    import galene
+    with _pub_lock:
+        fresh = time.time() - _pub_cache["ts"] < PUBLIC_CACHE_SEC
+        if fresh and not force and _pub_cache["rooms"]:
+            return _pub_cache["rooms"]
+    rooms = []
+    for name in galene.list_rooms():
+        if PUBLIC_ROOMS and name not in PUBLIC_ROOMS:
+            continue
+        try:
+            desc = galene.get_room(name)
+            users = galene.list_user_names(name)
+        except galene.GaleneError as e:
+            log.warning("публічна сторінка: кімната %s недоступна (%s)", name, e.message)
+            continue
+        rooms.append({"name": name, "title": desc.get("displayName") or name, "users": users})
+    with _pub_lock:
+        _pub_cache["rooms"], _pub_cache["ts"] = rooms, time.time()
+    return rooms
+
+
+def pub_user_link(group: str, user: str) -> str:
+    """Постійне посилання входу для користувача. Токен Galène створюється один раз і зберігається."""
+    import galene
+    key = f"{group}\u0000{user}"
+    perms = galene.user_perms(group, user)
+    with _pub_lock:
+        store = _pub_load_links()
+        rec = store.get(key)
+        if rec and rec.get("perms") == perms and rec.get("url"):
+            return rec["url"]
+    role = galene._perm_name(perms)
+    tok = galene.create_token(group, user, role if role in galene.ROLES else "present",
+                              perms=None if role in galene.ROLES else (perms or []))
+    with _pub_lock:
+        store = _pub_load_links()
+        store[key] = {"perms": perms, "url": tok["url"], "token": tok["token"],
+                      "expires": tok["expires"], "created": time.time()}
+        _pub_save_links(store)
+    return tok["url"]
+
+
+PUB_DENIED = """<!doctype html><html lang="uk"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Доступ за посиланням</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.2rem;color:#222">
+<h1 style="font-size:1.3rem">Потрібне повне посилання</h1>
+<p>Ця сторінка відкривається за особистим посиланням із токеном доступу. Попросіть його в адміністратора каналу.</p>
+</body></html>"""
+
+
 def build_app():
     from fastapi import Depends, FastAPI, HTTPException, Request
-    from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+    from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
+                                   RedirectResponse)
     from fastapi.security import HTTPBasic, HTTPBasicCredentials
     from pydantic import BaseModel, Field
 
@@ -909,10 +1003,19 @@ def build_app():
     def index() -> HTMLResponse:
         return HTMLResponse(render_index(), headers={"Cache-Control": "no-store"})
 
+    def public_link() -> str:
+        """Посилання, яке адміністратор роздає учасникам (порожнє — сторінка вимкнена)."""
+        if not (PUBLIC_PAGE and PUBLIC_TOKEN):
+            return ""
+        base = galene.PUBLIC_URL or ""
+        return f"{base}{PUBLIC_PAGE_PATH}{PUBLIC_TOKEN}"
+
     @app.get("/admin", response_class=HTMLResponse, dependencies=[Depends(auth_admin)])
     def admin_page() -> HTMLResponse:
         page = (Path(__file__).resolve().parent / "admin.html").read_text(encoding="utf-8")
         page = page.replace("__PLAYER_PATH__", html.escape(PLAYER_PATH, quote=True))
+        page = page.replace("__PUBLIC_LINK__", html.escape(public_link(), quote=True))
+        page = page.replace("__PUBLIC_TITLE__", html.escape(PUBLIC_TITLE))
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
     @app.get("/files/{sid}/{fname}", dependencies=[Depends(auth)])
@@ -1109,6 +1212,97 @@ def build_app():
     def admin_delete_wildcard(name: str) -> dict:
         wrap(galene.delete_wildcard, name)
         return {"ok": True}
+
+    # --- публічна сторінка учасників --------------------------------------
+    # Доступ за постійним токеном у посиланні; пароля браузера тут немає.
+    def pub_token_ok(request: Request) -> bool:
+        t = request.query_params.get("t") or request.cookies.get(PUBLIC_COOKIE) or ""
+        return bool(PUBLIC_TOKEN) and same(t, PUBLIC_TOKEN)
+
+    def pub_gate(request: Request) -> None:
+        if not (PUBLIC_PAGE and PUBLIC_TOKEN):
+            raise HTTPException(404)
+        if not pub_token_ok(request):
+            time.sleep(0.4)   # гальмуємо перебір токена
+            raise HTTPException(403, "Потрібне посилання з токеном доступу")
+
+    pub = [Depends(pub_gate)]
+
+    def pub_enabled() -> None:
+        if not (PUBLIC_PAGE and PUBLIC_TOKEN):
+            raise HTTPException(404)
+
+    def pub_remember(resp):
+        """Токен переїжджає в cookie, щоб далі сторінка відкривалася з короткої адреси."""
+        resp.set_cookie(PUBLIC_COOKIE, PUBLIC_TOKEN, max_age=400 * 86400, httponly=True,
+                        samesite="lax", secure=galene.PUBLIC_URL.startswith("https://"), path="/")
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def pub_denied() -> HTMLResponse:
+        time.sleep(0.4)   # гальмуємо перебір токена
+        return HTMLResponse(PUB_DENIED, status_code=403, headers={"Cache-Control": "no-store"})
+
+    @app.get("/u", include_in_schema=False)
+    def public_slash():
+        pub_enabled()
+        # сторінка живе в каталозі: без слеша відносні адреси api/* вказували б не туди
+        return RedirectResponse("u/", status_code=307, headers={"Cache-Control": "no-store"})
+
+    @app.get("/u/", response_class=HTMLResponse)
+    def public_index(request: Request):
+        pub_enabled()
+        if request.query_params.get("t"):
+            if not same(request.query_params["t"], PUBLIC_TOKEN):
+                return pub_denied()
+            # прибираємо токен з адресного рядка
+            return pub_remember(RedirectResponse("./", status_code=303))
+        if not pub_token_ok(request):
+            return pub_denied()
+        page = (Path(__file__).resolve().parent / "public.html").read_text(encoding="utf-8")
+        return HTMLResponse(page.replace("__TITLE__", html.escape(PUBLIC_TITLE)),
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/u/api/rooms", dependencies=pub)
+    def public_rooms() -> dict:
+        rooms = wrap(pub_rooms)
+        return {"rooms": [{"name": r["name"], "title": r["title"], "users": len(r["users"])}
+                          for r in rooms if r["users"]]}
+
+    @app.get("/u/api/users", dependencies=pub)
+    def public_users(room: str) -> dict:
+        rooms = wrap(pub_rooms)
+        r = next((x for x in rooms if x["name"] == room), None)
+        if not r:
+            raise HTTPException(404, "Кімнату не знайдено")
+        return {"room": r["name"], "title": r["title"], "users": r["users"]}
+
+    @app.get("/u/api/me", dependencies=pub)
+    def public_me(user: str) -> dict:
+        user = (user or "").strip()
+        if not galene.USER_RE.match(user):
+            raise HTTPException(400, "Некоректне ім'я")
+        rooms = wrap(pub_rooms)
+        mine = [r for r in rooms if user in r["users"]]
+        if not mine:
+            raise HTTPException(404, "Такого учасника немає в жодній кімнаті")
+        out = []
+        for r in mine:
+            try:
+                out.append({"room": r["name"], "title": r["title"], "url": pub_user_link(r["name"], user)})
+            except galene.GaleneError as e:
+                log.warning("посилання для %s у %s: %s", user, r["name"], e.message)
+                out.append({"room": r["name"], "title": r["title"], "url": "", "error": e.message})
+        return {"user": user, "rooms": out}
+
+    @app.get("/u/{token}", include_in_schema=False)
+    def public_index_token(token: str):
+        pub_enabled()
+        if token == "api":
+            raise HTTPException(404)
+        if not same(token, PUBLIC_TOKEN):
+            return pub_denied()
+        return pub_remember(RedirectResponse("./", status_code=303))
 
     return app
 

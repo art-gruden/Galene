@@ -16,6 +16,7 @@
 | `https://artgruden.duckdns.org/recordings/` | recordings-web | адміністратори |
 | `https://artgruden.duckdns.org/recordings/admin` | адмінпанель кімнат і користувачів | адміністратори |
 | `https://artgruden.duckdns.org/player/` | galene-player | адміністратори |
+| `https://artgruden.duckdns.org/omnika/<токен>` | публічна сторінка учасників | усі, хто має посилання |
 
 ---
 
@@ -159,6 +160,10 @@ Galène має іменовані набори прав (`group/description.go`)
 | `MAX_BULK_USERS` | `50` | скільки користувачів створюється одним списком |
 | `TOKEN_DAYS` | `0` | строк дії посилань; `0` — без обмеження |
 | `PLAYER_PATH` | `/player/` | шлях до плеєра |
+| `PUBLIC_TOKEN` | `omnika` | токен публічної сторінки учасників; порожньо — вимкнена |
+| `PUBLIC_TITLE` | `Омніка · учні` | заголовок публічної сторінки |
+| `PUBLIC_ROOMS` | порожньо | через кому: показувати лише ці кімнати |
+| `PUBLIC_PAGE`, `PUBLIC_CACHE_SEC`, `PUBLIC_PAGE_PATH` | `1`, `60`, `/omnika/` | вимикач, кеш списку, адреса для посилання в адмінпанелі |
 
 ### Як обробляється дзвінок
 
@@ -217,6 +222,19 @@ DELETE /api/admin/rooms/{name}/users/{user}
 PUT    /api/admin/rooms/{name}/wildcard     гостьовий доступ
 DELETE /api/admin/rooms/{name}/wildcard
 ```
+
+---
+
+### Публічна сторінка учасників (`/omnika/`)
+
+Окрема сторінка без пароля браузера: доступ дає постійний токен у посиланні. Файл `public.html`, ендпоїнти сервісу — `/u/`, `/u/{токен}`, `/u/api/rooms`, `/u/api/users?room=`, `/u/api/me?user=`.
+
+- `/u/{токен}` і `/u/?t={токен}` кладуть токен у cookie `omnika_access` (400 днів, HttpOnly, SameSite=Lax) і роблять 303 на `./` — токен зникає з адресного рядка. Без cookie й без токена — 403 зі сторінкою-поясненням і паузою 0,4 с (гальмує перебір).
+- Сторінка: блок вибору (кімната → учасник) і блок із кімнатами цього учасника, у кожної кнопка «Увійти».
+- Вибір зберігається в `localStorage` разом із відбитком браузера (SHA-256 від UA, мови, розміру екрана, поясу, кількості ядер); при збігу відбитка сторінка одразу показує кімнати, інакше просить вибрати знову. Кнопка «Це не я / змінити користувача» повертає пошук.
+- Посилання входу — токени Galène з **реальними правами** користувача в кімнаті (включно з `record`). Створюються один раз і лежать у `DATA_DIR/public_links.json` (`{"<кімната>\0<користувач>": {perms, url, token, expires}}`); якщо права змінилися — токен перевипускається.
+- Список кімнат і учасників кешується на `PUBLIC_CACHE_SEC` (60 с), бо сторінку можуть відкрити багато людей одночасно. Службовий `_recorder` і кімнати без учасників у список не потрапляють.
+- Хто має токен, бачить усі кімнати, їхніх учасників і може увійти під будь-ким. Це сторінка для спільноти, а не захист облікових записів; «відкликати» її можна зміною `PUBLIC_TOKEN`.
 
 ---
 
@@ -316,6 +334,7 @@ POST   /api/schedules/{id}/run
 | `/` | Galène, `127.0.0.1:8443` |
 | `/recordings/` | recordings-web, `127.0.0.1:8090` |
 | `/player/` | galene-player, `127.0.0.1:8100`, `proxy_buffering off`, `proxy_request_buffering off`, `client_max_body_size 4096m`, таймаути 3600 с |
+| `/omnika/` | та сама recordings-web, але `proxy_pass …:8090/u/` — публічна сторінка учасників без Basic Auth |
 
 Сертифікат — Let's Encrypt через certbot.
 
@@ -393,6 +412,7 @@ grep -E '^AUTH_|^GALENE_ADMIN' /etc/galene-recordings.env /etc/galene-player.env
 | Прямий мікс до `MIX_DIRECT` доріжок, проміжні файли OGG замість FLAC | `recordings-web/app.py` |
 | Видалення відеофайлів без звуку (`DELETE_MUTE_ORIGINALS`) | `recordings-web/app.py` |
 | Згортання коротких і беззвучних доріжок на сторінці | `recordings-web/app.py` |
+| Публічна сторінка учасників `/omnika/` з постійним токеном, пам'яттю за відбитком браузера й особистими посиланнями | `public.html`, `app.py`, `galene.py`, `admin.html`, `install-recordings-web.sh` |
 | Єдиний пароль для `/recordings/`, `/recordings/admin` і `/player/` | `app.py`, обидва інсталятори |
 | Збереження вручну дописаних змінних env при оновленні; адмін-доступ Galène із `galenectl.json` | `install-recordings-web.sh` |
 | `ReadWritePaths` із каталогом записів | `install-recordings-web.sh` |
@@ -415,3 +435,4 @@ grep -E '^AUTH_|^GALENE_ADMIN' /etc/galene-recordings.env /etc/galene-player.env
 - Таблиця якості зв'язку на реальних учасниках (перевірено на підробленому адмін-API Galène).
 - Посилання-токени на живій Galène (перевірено на підробленому API; формат узгоджено з вихідними кодами).
 - Тести `galene-player/tests/` потребують справжньої Galène і Chromium; на сервері не запускалися.
+- Публічна сторінка `/omnika/`: перевірена на підробленому адмін-API Galène (вибір кімнати й учасника, пам'ять за відбитком браузера, видача посилань, робота за префіксом `/omnika/`), але не на живій Galène.
