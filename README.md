@@ -2,7 +2,7 @@
 
 | Каталог / файл | Що це |
 |---|---|
-| `install-galene.sh` | встановлення Galène на Ubuntu (збірка, systemd, nginx, Let's Encrypt). Ядро береться з форку [art-gruden/galene_ukr](https://github.com/art-gruden/galene_ukr) з українським інтерфейсом, гілка `master`; англійська версія: `GALENE_REPO=https://github.com/jech/galene GALENE_REF=auto ./install-galene.sh` |
+| `install-galene.sh` | встановлення Galène на Ubuntu (збірка, systemd, nginx, Let's Encrypt). Ядро береться з форку [art-gruden/galene_ukr](https://github.com/art-gruden/galene_ukr) з українським інтерфейсом, гілка `master`; англійська версія: `GALENE_REPO=https://github.com/jech/galene GALENE_REF=auto ./install-galene.sh`. Ставить також MediaPipe для розмиття фону (`BACKGROUND_BLUR=0` — без нього) |
 | `recordings-web/` | сервіс записів дзвінків і адмін-панель (`install-recordings-web.sh`) |
 | `galene-player/` | серверний плеєр із плейлистами та розкладом (`install-galene-player.sh`, `deploy-galene-player.sh`) |
 | `livekit-k8s/` | альтернатива: LiveKit у Kubernetes (опис) |

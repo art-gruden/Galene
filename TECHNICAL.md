@@ -87,7 +87,9 @@ Galene/
 
 TLS завершує nginx, тому Galène працює з `-insecure` на loopback.
 
-Змінні інсталятора: `DOMAIN`, `PUBLIC_IP`, `ACME_EMAIL`, `GALENE_REPO`, `GALENE_REF` (`origin/master` або `auto`), `UDP_RANGE`, `RECORDINGS_KEEP_DAYS`.
+Змінні інсталятора: `DOMAIN`, `PUBLIC_IP`, `ACME_EMAIL`, `GALENE_REPO`, `GALENE_REF` (`origin/master` або `auto`), `UDP_RANGE`, `RECORDINGS_KEEP_DAYS`, `BACKGROUND_BLUR`, `MEDIAPIPE_VER`.
+
+**Розмиття фону (MediaPipe).** Клієнт перед показом пункту меню «Розмиття фону» робить `HEAD /third-party/tasks-vision/vision_bundle.mjs`; якщо 404 — пункт просто ховається (звідси 404-и в логах nginx). Інсталятор (крок 3b) кладе `@mediapipe/tasks-vision` (пін `MEDIAPIPE_VER`, типово `0.10.21` — версія, під яку написаний `static/filter.js`; у 1.x API інший) і модель `selfie_segmenter.tflite` у `/opt/galene-src/static/third-party/tasks-vision`. Цей каталог є у `.gitignore` форку, тому `git checkout --force` його не стирає, а крок 4 копіює його разом зі статикою — після оновлення розмиття лишається. Близько 20 МБ, у двох копіях (`/opt/galene-src` і `/home/galene/static`). `BACKGROUND_BLUR=0` — не ставити й видалити. Перезапуск сервісу не потрібен: статика читається з диска при кожному запиті, достатньо перезавантажити сторінку.
 
 Зібрати англійську версію: `GALENE_REPO=https://github.com/jech/galene GALENE_REF=auto sudo ./install-galene.sh`.
 

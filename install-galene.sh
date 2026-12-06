@@ -18,6 +18,8 @@
 #   ACME_EMAIL   e-mail для Let's Encrypt (необов'язково)
 #   GALENE_REF   тег або гілка репозиторію (за замовчуванням — найновіший стабільний тег)
 #   UDP_RANGE    діапазон UDP-портів для медіа, за замовчуванням 30000-60000
+#   BACKGROUND_BLUR  1 (типово) — ставити MediaPipe для розмиття фону; 0 — не ставити
+#   MEDIAPIPE_VER    версія @mediapipe/tasks-vision, типово 0.10.21 (та, з якою працює клієнт Galène)
 set -euo pipefail
 
 DOMAIN="${DOMAIN-artgruden.duckdns.org}"
@@ -36,6 +38,9 @@ GALENE_HOME="/home/galene"
 SRC_DIR="/opt/galene-src"
 HTTP_PORT=8443
 TURN_PORT=1194
+MP_VER="${MEDIAPIPE_VER:-0.10.21}"
+MP_PKG_URL="https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-$MP_VER.tgz"
+MP_MODEL_URL="${MEDIAPIPE_MODEL_URL:-https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite}"
 
 log()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!! \033[0m%s\n' "$*" >&2; }
@@ -106,6 +111,38 @@ CGO_ENABLED=0 go build -ldflags='-s -w' -o "$SRC_DIR/build/galene" . \
 if [ -d galenectl ]; then
   (cd galenectl && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$SRC_DIR/build/galenectl" .) \
     || warn "galenectl не зібрався; групами доведеться керувати вручну."
+fi
+
+# --- 3b. MediaPipe: розмиття фону в клієнті ---------------------------------
+# Клієнт шукає бібліотеку в static/third-party/tasks-vision (HEAD-запит на
+# vision_bundle.mjs). Немає — пункт меню «Розмиття фону» просто не показується,
+# а в логах nginx сипляться 404. Каталог є у .gitignore форку, тому git checkout
+# його не чіпає, а крок 4 копіює його в $GALENE_HOME/static разом зі статикою —
+# тобто після оновлення розмиття не відвалюється.
+MP_DIR="$SRC_DIR/static/third-party/tasks-vision"
+if [ "${BACKGROUND_BLUR:-1}" = 0 ]; then
+  log "Розмиття фону вимкнено (BACKGROUND_BLUR=0)"
+  rm -rf "$MP_DIR"
+elif [ -f "$MP_DIR/vision_bundle.mjs" ] && [ -f "$MP_DIR/models/selfie_segmenter.tflite" ] \
+     && [ "$(cat "$MP_DIR/.version" 2>/dev/null || true)" = "$MP_VER" ]; then
+  log "MediaPipe $MP_VER уже на місці"
+else
+  log "Встановлюю MediaPipe $MP_VER (розмиття фону, ~25 МБ)"
+  MP_TMP="$(mktemp -d)"
+  if curl -fsSL --retry 2 -o "$MP_TMP/tasks-vision.tgz" "$MP_PKG_URL" \
+     && tar xzf "$MP_TMP/tasks-vision.tgz" -C "$MP_TMP" \
+     && [ -f "$MP_TMP/package/vision_bundle.mjs" ] \
+     && mkdir -p "$MP_TMP/package/models" \
+     && curl -fsSL --retry 2 -o "$MP_TMP/package/models/selfie_segmenter.tflite" "$MP_MODEL_URL"; then
+    printf '%s\n' "$MP_VER" > "$MP_TMP/package/.version"
+    rm -rf "$MP_DIR"
+    mkdir -p "$(dirname "$MP_DIR")"
+    mv "$MP_TMP/package" "$MP_DIR"
+    log "MediaPipe встановлено: $MP_DIR"
+  else
+    warn "MediaPipe не встановився (немає інтернету чи змінилися адреси) — розмиття фону буде недоступне."
+  fi
+  rm -rf "$MP_TMP"
 fi
 
 # --- 4. Встановлення файлів -------------------------------------------------
