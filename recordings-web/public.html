@@ -124,8 +124,15 @@ function msg(box, text, kind) {
   d.className = 'msg ' + (kind || 'err'); d.textContent = text;
   el.appendChild(d);
 }
+// Токен беремо з посилання, за яким прийшла людина: останній сегмент шляху
+// (/omnika/<токен>) або ?t=<токен>. Так сторінка працює навіть там, де браузер
+// не зберігає cookie — у вбудованих браузерах застосунків, інкогніто тощо.
+const TOKEN = new URLSearchParams(location.search).get('t')
+  || (location.pathname.endsWith('/') ? '' : location.pathname.split('/').pop())
+  || '';
 async function api(path) {
-  const r = await fetch(path, { headers: { 'Accept': 'application/json' } });
+  const url = TOKEN ? path + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(TOKEN) : path;
+  const r = await fetch(url, { headers: { 'Accept': 'application/json' } });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.detail || `Помилка ${r.status}`);
   return body;

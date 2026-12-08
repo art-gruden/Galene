@@ -1233,13 +1233,20 @@ def build_app():
             raise HTTPException(404)
 
     def pub_remember(resp):
-        """Токен переїжджає в cookie, щоб далі сторінка відкривалася з короткої адреси."""
+        """Cookie — лише зручність (щоб працювала коротка адреса /omnika/).
+        Сторінка не покладається на неї: токен із посилання передається далі в запитах."""
         resp.set_cookie(PUBLIC_COOKIE, PUBLIC_TOKEN, max_age=400 * 86400, httponly=True,
                         samesite="lax", secure=galene.PUBLIC_URL.startswith("https://"), path="/")
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    def pub_denied() -> HTMLResponse:
+    def pub_html() -> str:
+        page = (Path(__file__).resolve().parent / "public.html").read_text(encoding="utf-8")
+        return page.replace("__TITLE__", html.escape(PUBLIC_TITLE))
+
+    def pub_denied(request: Request | None = None, why: str = "немає токена") -> HTMLResponse:
+        who = (request.client.host if request and request.client else "?") if request else "?"
+        log.info("публічна сторінка: відмова (%s), клієнт %s", why, who)
         time.sleep(0.4)   # гальмуємо перебір токена
         return HTMLResponse(PUB_DENIED, status_code=403, headers={"Cache-Control": "no-store"})
 
@@ -1254,14 +1261,12 @@ def build_app():
         pub_enabled()
         if request.query_params.get("t"):
             if not same(request.query_params["t"], PUBLIC_TOKEN):
-                return pub_denied()
-            # прибираємо токен з адресного рядка
-            return pub_remember(RedirectResponse("./", status_code=303))
+                return pub_denied(request, "хибний токен у ?t=")
+            # токен у посиланні — віддаємо сторінку одразу, не покладаючись на cookie
+            return pub_remember(HTMLResponse(pub_html()))
         if not pub_token_ok(request):
-            return pub_denied()
-        page = (Path(__file__).resolve().parent / "public.html").read_text(encoding="utf-8")
-        return HTMLResponse(page.replace("__TITLE__", html.escape(PUBLIC_TITLE)),
-                            headers={"Cache-Control": "no-store"})
+            return pub_denied(request, "коротка адреса без cookie")
+        return HTMLResponse(pub_html(), headers={"Cache-Control": "no-store"})
 
     @app.get("/u/api/rooms", dependencies=pub)
     def public_rooms() -> dict:
@@ -1296,13 +1301,16 @@ def build_app():
         return {"user": user, "rooms": out}
 
     @app.get("/u/{token}", include_in_schema=False)
-    def public_index_token(token: str):
+    def public_index_token(request: Request, token: str):
         pub_enabled()
         if token == "api":
             raise HTTPException(404)
         if not same(token, PUBLIC_TOKEN):
-            return pub_denied()
-        return pub_remember(RedirectResponse("./", status_code=303))
+            return pub_denied(request, "хибний токен у посиланні")
+        # Раніше тут був 303 на "./" — але якщо браузер не зберіг cookie
+        # (режим інкогніто, вбудований браузер застосунку, блокування cookie),
+        # наступний запит прилітав без токена і людина бачила 403.
+        return pub_remember(HTMLResponse(pub_html()))
 
     return app
 
