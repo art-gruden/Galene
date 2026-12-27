@@ -50,6 +50,15 @@ button.primary:hover:not(:disabled) { filter: brightness(1.07); background: var(
 a.enter { text-decoration: none; background: var(--acc); color: var(--acc-fg); font-weight: 600;
   padding: 10px 16px; border-radius: 10px; white-space: nowrap; }
 a.enter:hover { filter: brightness(1.07); }
+.resume { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--acc) 45%, var(--line)); border-radius: 12px;
+  background: color-mix(in srgb, var(--acc) 8%, transparent); padding: 12px 14px; margin-bottom: 14px; }
+.resume-txt b { display: block; font-size: 16px; }
+.resume-act { display: flex; gap: 8px; align-items: center; }
+.other-h { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.auto { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--muted);
+  margin-top: 14px; cursor: pointer; }
+.auto input { margin: 2px 0 0; flex-shrink: 0; }
 .who { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 14px; }
 .who b { font-size: 17px; }
 .msg { font-size: 14px; padding: 10px 12px; border-radius: 10px; margin: 0 0 14px; }
@@ -96,8 +105,24 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top:
       <span class="sub" id="me-count"></span>
     </div>
     <div id="mine-msg"></div>
+
+    <!-- Повернення в кімнату, у якій людина була минулого разу -->
+    <div class="resume hidden" id="resume">
+      <div class="resume-txt">
+        <b id="resume-room"></b>
+        <span class="sub" id="resume-note">остання кімната</span>
+      </div>
+      <div class="resume-act">
+        <a class="enter" id="resume-go">Увійти</a>
+        <button class="hidden" id="resume-stop">Скасувати</button>
+      </div>
+    </div>
+
+    <p class="other-h hidden" id="rooms-h">Інші ваші кімнати</p>
     <ul class="rooms" id="rooms"></ul>
-    <div class="row" style="margin-top:16px">
+    <label class="auto"><input type="checkbox" id="auto-enter" checked>
+      Після оновлення сторінки одразу заходити в останню кімнату</label>
+    <div class="row" style="margin-top:14px">
       <button id="change">Це не я / змінити користувача</button>
       <button id="refresh">Оновити</button>
     </div>
@@ -159,7 +184,24 @@ function save(obj) { try { localStorage.setItem(KEY, JSON.stringify(obj)); } cat
 function forget() { try { localStorage.removeItem(KEY); } catch (e) { /* ігноруємо */ } }
 
 let FP = '';
-let saved = null;
+let saved = null;          // { fp, user, room, ts, auto }
+let resumeTimer = null;
+
+const RESUME_MAX_AGE = 12 * 3600 * 1000;   // через 12 годин автовхід уже не спрацьовує
+const RESUME_DELAY = 5;                    // секунд на «Скасувати»
+
+// Як сюди потрапили: оновлення сторінки, свіже відкриття чи кнопка «назад».
+function navType() {
+  try {
+    const e = performance.getEntriesByType('navigation')[0];
+    return (e && e.type) || 'navigate';
+  } catch (err) { return 'navigate'; }
+}
+function rememberRoom(room) {
+  if (!saved || !room) return;
+  saved.room = room; saved.ts = Date.now();
+  save(saved);
+}
 
 // ------------------------------------------------------------------ блок 1
 async function loadRooms() {
@@ -170,6 +212,9 @@ async function loadRooms() {
     for (const r of j.rooms) {
       const label = r.title === r.name ? r.name : `${r.title} (${r.name})`;
       s.appendChild(new Option(`${label} · ${r.users} учасн.`, r.name));
+    }
+    if (saved && saved.room && Array.from(s.options).some((o) => o.value === saved.room)) {
+      s.value = saved.room;               // підставляємо кімнату, з якої заходили минулого разу
     }
     if (!j.rooms.length) msg('pick-msg', 'У кімнатах поки немає створених учасників. Зверніться до адміністратора.');
   } catch (e) {
@@ -197,11 +242,15 @@ $('user').addEventListener('change', () => { $('go').disabled = !$('user').value
 $('go').addEventListener('click', () => showMine($('user').value, true));
 
 // ------------------------------------------------------------------ блок 2
-function renderRooms(j) {
+function renderRooms(j, skip) {
   $('me-name').textContent = j.user;
   $('me-count').textContent = j.rooms.length === 1 ? 'одна кімната' : `кімнат: ${j.rooms.length}`;
   const ul = $('rooms');
-  ul.replaceChildren(...j.rooms.map((r) => {
+  // кімната з банера повернення не дублюється у списку
+  const rooms = j.rooms.filter((r) => !skip || r.room !== skip.room);
+  $('rooms-h').classList.toggle('hidden', !skip || !rooms.length);
+  ul.classList.toggle('hidden', !rooms.length);
+  ul.replaceChildren(...rooms.map((r) => {
     const li = document.createElement('li');
     const nm = document.createElement('div');
     nm.className = 'nm';
@@ -214,6 +263,7 @@ function renderRooms(j) {
       const a = document.createElement('a');
       a.className = 'enter'; a.href = r.url; a.target = '_blank'; a.rel = 'noopener';
       a.textContent = 'Увійти';
+      a.addEventListener('click', () => rememberRoom(r.room));
       const copy = document.createElement('button');
       copy.textContent = '⧉'; copy.title = 'Скопіювати посилання';
       copy.addEventListener('click', async () => {
@@ -231,16 +281,76 @@ function renderRooms(j) {
     return li;
   }));
 }
+// Банер «повернутися в кімнату»: сама кнопка завжди, автоперехід — лише після
+// оновлення сторінки або свіжого відкриття посилання (не після кнопки «назад»).
+function resumeRoom(j) {
+  return (saved && saved.room) ? j.rooms.find((x) => x.room === saved.room && x.url) || null : null;
+}
+function setupResume(r) {
+  stopResume();
+  const box = $('resume');
+  if (!r) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  $('resume-room').textContent = r.title;
+  const go = $('resume-go');
+  go.href = r.url;
+  go.target = '_self';                    // вхід у тій самій вкладці — це «повернення»
+  go.onclick = () => { stopResume(); rememberRoom(r.room); };
+
+  const fresh = saved.ts && (Date.now() - saved.ts) < RESUME_MAX_AGE;
+  const auto = saved.auto !== false && fresh && navType() !== 'back_forward';
+  if (!auto) {
+    $('resume-note').textContent = fresh ? 'остання кімната' : 'остання кімната (давно)';
+    return;
+  }
+  let left = RESUME_DELAY;
+  const tick = () => {
+    $('resume-note').textContent = `заходимо за ${left} с…`;
+    if (left <= 0) {
+      stopResume();
+      rememberRoom(r.room);
+      location.href = r.url;
+      return;
+    }
+    left -= 1;
+  };
+  $('resume-stop').classList.remove('hidden');
+  tick();
+  resumeTimer = setInterval(tick, 1000);
+}
+function stopResume(byUser) {
+  if (resumeTimer) { clearInterval(resumeTimer); resumeTimer = null; }
+  $('resume-stop').classList.add('hidden');
+  if (byUser) $('resume-note').textContent = 'остання кімната';
+}
+$('resume-stop').addEventListener('click', () => stopResume(true));
+$('auto-enter').addEventListener('change', (e) => {
+  if (!saved) return;
+  saved.auto = e.target.checked; save(saved);
+  if (!e.target.checked) stopResume(true);
+  toast(e.target.checked ? 'Будемо заходити автоматично' : 'Автоматичний вхід вимкнено');
+});
+
 async function showMine(user, remember) {
   if (!user) return;
   msg('mine-msg', '');
   $('go').disabled = true;
   try {
     const j = await api(`api/me?user=${encodeURIComponent(user)}`);
-    renderRooms(j);
+    if (remember) {
+      const room = $('room').value;        // кімната, з якої людина себе знайшла
+      const keep = (saved && saved.user === j.user) ? saved : {};
+      saved = { fp: FP, user: j.user, room: room || keep.room || '', ts: Date.now(),
+                auto: keep.auto !== false };
+      save(saved);
+      toast('Запам’ятали вас на цьому пристрої');
+    }
+    $('auto-enter').checked = !saved || saved.auto !== false;
+    const back = resumeRoom(j);
+    renderRooms(j, back);
+    setupResume(back);
     $('pick').classList.add('hidden');
     $('mine').classList.remove('hidden');
-    if (remember) { saved = { fp: FP, user: j.user }; save(saved); toast('Запам’ятали вас на цьому пристрої'); }
     $('foot').textContent = 'Вибір збережено в цьому браузері. Кнопка «Це не я» відкриє пошук знову.';
   } catch (e) {
     if (remember) msg('pick-msg', e.message);
@@ -250,12 +360,22 @@ async function showMine(user, remember) {
   }
 }
 function openPicker() {
+  stopResume(true);
   $('mine').classList.add('hidden');
   $('pick').classList.remove('hidden');
   $('cancel').classList.toggle('hidden', !saved);
   if (!$('room').options.length || $('room').options.length === 1) loadRooms();
 }
-$('change').addEventListener('click', () => { msg('pick-msg', ''); openPicker(); });
+$('change').addEventListener('click', () => { msg('pick-msg', ''); openPicker(); fillPicker(); });
+
+// Підставляємо в пошук минулий вибір, щоб не шукати себе заново.
+async function fillPicker() {
+  if (!saved || !saved.room) return;
+  const rs = $('room');
+  if (!Array.from(rs.options).some((o) => o.value === saved.room)) await loadRooms();
+  if (rs.value !== saved.room) return;
+  if ($('user').options.length <= 1) rs.dispatchEvent(new Event('change'));
+}
 $('cancel').addEventListener('click', () => {
   if (!saved) return;
   $('pick').classList.add('hidden');
