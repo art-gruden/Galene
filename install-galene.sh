@@ -19,6 +19,7 @@
 #   GALENE_REF   тег або гілка репозиторію (за замовчуванням — найновіший стабільний тег)
 #   UDP_RANGE    діапазон UDP-портів для медіа, за замовчуванням 30000-60000
 #   CAMERA_DEFAULT   off (типово) — камера вимкнена, доки людина не вибере її сама; on — як в оригіналі
+#   SINGLE_SESSION   on (типово) — одна активна кімната на браузер: нова вкладка від'єднує попередні; off — вимкнути
 #   BACKGROUND_BLUR  1 (типово) — ставити MediaPipe для розмиття фону; 0 — не ставити
 #   MEDIAPIPE_VER    версія @mediapipe/tasks-vision, типово 0.10.21 (та, з якою працює клієнт Galène)
 set -euo pipefail
@@ -34,6 +35,7 @@ DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}" 
 # Форк з українським інтерфейсом (переклад лежить у гілці master, а не в тегах).
 # Щоб зібрати оригінальну англійську Galène: GALENE_REPO=https://github.com/jech/galene GALENE_REF=auto ./install-galene.sh
 REPO_URL="${GALENE_REPO:-https://github.com/art-gruden/galene_ukr}"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 GALENE_USER="galene"
 GALENE_HOME="/home/galene"
 SRC_DIR="/opt/galene-src"
@@ -135,6 +137,37 @@ elif grep -q 'settings\.video = selectOptionDefault(videoselect);' "$GJS" 2>/dev
     || warn "Патч камери не наклався, лишаю як є"
 else
   warn "У static/galene.js немає очікуваного рядка — камера лишається ввімкненою за замовчуванням."
+fi
+
+# --- 3c. Одна активна кімната на браузер -------------------------------------
+# Люди лишають кімнати у фонових вкладках: ті тримають WebRTC, шлють мікрофон і
+# множать «привидів» у кімнаті. Невеликий скрипт на сторінці Galène слухає
+# BroadcastChannel: коли вкладка заходить у кімнату, решта вкладок цього браузера
+# від'єднуються; сторінка входу /omnika/ може від'єднати всі. Сам скрипт — файл
+# поза git (checkout його не чіпає), а рядок <script> у galene.html відновлюється
+# щоразу, бо цей файл відстежується.
+SESS_JS="$SRC_DIR/static/omnika-session.js"
+GHTML="$SRC_DIR/static/galene.html"
+SESS_TAG='    <script src="/omnika-session.js" defer></script>'
+if [ "${SINGLE_SESSION:-on}" = off ]; then
+  log "Одна-кімната-на-браузер вимкнено (SINGLE_SESSION=off)"
+  rm -f "$SESS_JS"
+elif [ ! -f "$HERE/galene-static/omnika-session.js" ]; then
+  warn "Немає galene-static/omnika-session.js — пропускаю обмеження на одну кімнату."
+else
+  install -m 0644 "$HERE/galene-static/omnika-session.js" "$SESS_JS"
+  if grep -q 'omnika-session.js' "$GHTML"; then
+    log "Скрипт однієї кімнати вже підключений"
+  elif grep -q '<script src="/galene.js" defer></script>' "$GHTML"; then
+    # рядок має йти після galene.js: defer зберігає порядок виконання
+    awk -v tag="$SESS_TAG" '{print} /<script src="\/galene.js" defer><\/script>/{print tag}' \
+        "$GHTML" > "$GHTML.new" && mv "$GHTML.new" "$GHTML"
+    grep -q 'omnika-session.js' "$GHTML" \
+      && log "Одна активна кімната на браузер: скрипт підключено" \
+      || warn "Не вдалося підключити omnika-session.js до galene.html"
+  else
+    warn "У galene.html немає рядка з galene.js — скрипт однієї кімнати не підключено."
+  fi
 fi
 
 # --- 3b. MediaPipe: розмиття фону в клієнті ---------------------------------

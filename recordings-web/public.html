@@ -55,6 +55,11 @@ a.enter:hover { filter: brightness(1.07); }
   background: color-mix(in srgb, var(--acc) 8%, transparent); padding: 12px 14px; margin-bottom: 14px; }
 .resume-txt b { display: block; font-size: 16px; }
 .resume-act { display: flex; gap: 8px; align-items: center; }
+.bgbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--fg);
+  padding: 11px 14px; margin-bottom: 16px; font-size: 14px; }
+.bgbar button { padding: 7px 14px; }
 .other-h { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
 .auto { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--muted);
   margin-top: 14px; cursor: pointer; }
@@ -78,6 +83,12 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top:
     <h1>__TITLE__</h1>
     <p class="sub">Знайдіть себе у списку — і заходьте в кімнати одним дотиком, без пароля.</p>
   </header>
+
+  <!-- Кімнати, відкриті в інших вкладках цього браузера -->
+  <div class="bgbar hidden" id="bg">
+    <span id="bg-text"></span>
+    <button id="bg-close">Від'єднати їх</button>
+  </div>
 
   <!-- Блок 1: вибір кімнати та користувача -->
   <section class="card" id="pick">
@@ -114,14 +125,11 @@ footer { color: var(--muted); font-size: 12.5px; text-align: center; margin-top:
       </div>
       <div class="resume-act">
         <a class="enter" id="resume-go">Увійти</a>
-        <button class="hidden" id="resume-stop">Скасувати</button>
       </div>
     </div>
 
     <p class="other-h hidden" id="rooms-h">Інші ваші кімнати</p>
     <ul class="rooms" id="rooms"></ul>
-    <label class="auto"><input type="checkbox" id="auto-enter" checked>
-      Після оновлення сторінки одразу заходити в останню кімнату</label>
     <div class="row" style="margin-top:14px">
       <button id="change">Це не я / змінити користувача</button>
       <button id="refresh">Оновити</button>
@@ -184,19 +192,8 @@ function save(obj) { try { localStorage.setItem(KEY, JSON.stringify(obj)); } cat
 function forget() { try { localStorage.removeItem(KEY); } catch (e) { /* ігноруємо */ } }
 
 let FP = '';
-let saved = null;          // { fp, user, room, ts, auto }
-let resumeTimer = null;
+let saved = null;          // { fp, user, room, ts }
 
-const RESUME_MAX_AGE = 12 * 3600 * 1000;   // через 12 годин автовхід уже не спрацьовує
-const RESUME_DELAY = 5;                    // секунд на «Скасувати»
-
-// Як сюди потрапили: оновлення сторінки, свіже відкриття чи кнопка «назад».
-function navType() {
-  try {
-    const e = performance.getEntriesByType('navigation')[0];
-    return (e && e.type) || 'navigate';
-  } catch (err) { return 'navigate'; }
-}
 function rememberRoom(room) {
   if (!saved || !room) return;
   saved.room = room; saved.ts = Date.now();
@@ -287,7 +284,6 @@ function resumeRoom(j) {
   return (saved && saved.room) ? j.rooms.find((x) => x.room === saved.room && x.url) || null : null;
 }
 function setupResume(r) {
-  stopResume();
   const box = $('resume');
   if (!r) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
@@ -295,41 +291,8 @@ function setupResume(r) {
   const go = $('resume-go');
   go.href = r.url;
   go.target = '_self';                    // вхід у тій самій вкладці — це «повернення»
-  go.onclick = () => { stopResume(); rememberRoom(r.room); };
-
-  const fresh = saved.ts && (Date.now() - saved.ts) < RESUME_MAX_AGE;
-  const auto = saved.auto !== false && fresh && navType() !== 'back_forward';
-  if (!auto) {
-    $('resume-note').textContent = fresh ? 'остання кімната' : 'остання кімната (давно)';
-    return;
-  }
-  let left = RESUME_DELAY;
-  const tick = () => {
-    $('resume-note').textContent = `заходимо за ${left} с…`;
-    if (left <= 0) {
-      stopResume();
-      rememberRoom(r.room);
-      location.href = r.url;
-      return;
-    }
-    left -= 1;
-  };
-  $('resume-stop').classList.remove('hidden');
-  tick();
-  resumeTimer = setInterval(tick, 1000);
+  go.onclick = () => rememberRoom(r.room);
 }
-function stopResume(byUser) {
-  if (resumeTimer) { clearInterval(resumeTimer); resumeTimer = null; }
-  $('resume-stop').classList.add('hidden');
-  if (byUser) $('resume-note').textContent = 'остання кімната';
-}
-$('resume-stop').addEventListener('click', () => stopResume(true));
-$('auto-enter').addEventListener('change', (e) => {
-  if (!saved) return;
-  saved.auto = e.target.checked; save(saved);
-  if (!e.target.checked) stopResume(true);
-  toast(e.target.checked ? 'Будемо заходити автоматично' : 'Автоматичний вхід вимкнено');
-});
 
 async function showMine(user, remember) {
   if (!user) return;
@@ -340,12 +303,10 @@ async function showMine(user, remember) {
     if (remember) {
       const room = $('room').value;        // кімната, з якої людина себе знайшла
       const keep = (saved && saved.user === j.user) ? saved : {};
-      saved = { fp: FP, user: j.user, room: room || keep.room || '', ts: Date.now(),
-                auto: keep.auto !== false };
+      saved = { fp: FP, user: j.user, room: room || keep.room || '', ts: Date.now() };
       save(saved);
       toast('Запам’ятали вас на цьому пристрої');
     }
-    $('auto-enter').checked = !saved || saved.auto !== false;
     const back = resumeRoom(j);
     renderRooms(j, back);
     setupResume(back);
@@ -360,7 +321,6 @@ async function showMine(user, remember) {
   }
 }
 function openPicker() {
-  stopResume(true);
   $('mine').classList.add('hidden');
   $('pick').classList.remove('hidden');
   $('cancel').classList.toggle('hidden', !saved);
@@ -383,8 +343,43 @@ $('cancel').addEventListener('click', () => {
 });
 $('refresh').addEventListener('click', () => saved && showMine(saved.user, false));
 
+// --------------------------------------- кімнати, відкриті в інших вкладках
+// Вкладки Galène слухають той самий BroadcastChannel (скрипт omnika-session.js):
+// на «ping» відповідають, якщо реально сидять у кімнаті, на «close» — від'єднуються.
+let chan = null;
+try { chan = new BroadcastChannel('galene-sessions'); } catch (e) { chan = null; }
+
+function scanTabs(delay = 800) {
+  if (!chan) return;
+  const found = new Map();
+  const onmsg = (e) => {
+    const m = (e && e.data) || {};
+    if (m.type === 'pong' && m.from) found.set(m.from, m.room || 'кімната');
+  };
+  chan.addEventListener('message', onmsg);
+  try { chan.postMessage({ type: 'ping', from: 'omnika-page' }); } catch (e) { return; }
+  setTimeout(() => {
+    chan.removeEventListener('message', onmsg);
+    const rooms = [...new Set(found.values())];
+    const bar = $('bg');
+    if (!rooms.length) { bar.classList.add('hidden'); return; }
+    $('bg-text').textContent = rooms.length === 1
+      ? `В іншій вкладці відкрита кімната «${rooms[0]}» — мікрофон там може бути ввімкнений.`
+      : `У фоні відкриті кімнати: ${rooms.join(', ')} — мікрофон там може бути ввімкнений.`;
+    bar.classList.remove('hidden');
+  }, delay);
+}
+$('bg-close').addEventListener('click', () => {
+  if (!chan) return;
+  try { chan.postMessage({ type: 'close', from: 'omnika-page' }); } catch (e) { /* немає вкладок */ }
+  $('bg').classList.add('hidden');
+  toast('Фонові кімнати від’єднано');
+  setTimeout(() => scanTabs(900), 700);     // перевіряємо, чи всі відгукнулися
+});
+
 // ------------------------------------------------------------------ старт
 (async () => {
+  scanTabs();
   FP = await fingerprint();
   const s = load();
   if (s && s.user && s.fp === FP) {        // той самий браузер і пристрій — показуємо одразу
